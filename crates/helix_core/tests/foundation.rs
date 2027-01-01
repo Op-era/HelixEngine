@@ -318,6 +318,7 @@ fn plant_genome_reports_environment_stress_without_growing() {
         wind: [0.0, 0.0, 0.0],
         water_availability: 0.4,
         temperature_k: 293.15,
+        ..PlantEnvironment::default()
     };
     let harsh = PlantEnvironment {
         soil_hardness: 0.9,
@@ -325,6 +326,7 @@ fn plant_genome_reports_environment_stress_without_growing() {
         wind: [12.0, 0.0, 0.0],
         water_availability: 0.02,
         temperature_k: 250.0,
+        ..PlantEnvironment::default()
     };
     let a = genome.environment_stress(&calm);
     let b = genome.environment_stress(&harsh);

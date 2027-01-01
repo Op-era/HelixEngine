@@ -4,11 +4,11 @@ Milestones are ordered. Later milestones depend on the DNA, region, and storage 
 
 ## A. Foundation
 
-Done when: the Godot 4.4+ GDExtension loads, the DNA and region schema, chunked heat sim, plant genome API, cargo tests, and headless Godot proof all pass.
+Done. The Godot 4.4+ GDExtension loads, the DNA and region schema, chunked heat sim, plant genome API, cargo tests, and headless Godot proof all pass.
 
 ## B. Plant genome growth
 
-Done when: a seed grows from soil hardness, mud, swamp or dry ground, wind, rain, snow, and storms, including roots, leaning, and toppling.
+Done. A seed grows from soil hardness, mud, swamp or dry ground, wind, rain, snow, and storms, including roots, leaning, and toppling. Growth is species biology: thermal-time phenology, photosynthesis and transpiration, phyllotaxis, apical dominance, leaf area, allometry, reproduction, and senescence. Presets: upland cotton, Douglas-fir, and switchgrass.
 
 ## C. Structural fracture
 

@@ -121,6 +121,8 @@ pub struct VoxelGrid {
     pub combustion_enabled: bool,
     pub sleep_delta_k: f32,
     pinned: HashSet<(i32, i32, i32)>,
+    /// Living plants growing in this grid. Growth uses a coarse daily step.
+    pub plants: crate::growth::PlantStand,
 }
 
 impl Default for VoxelGrid {
@@ -148,6 +150,7 @@ impl VoxelGrid {
             combustion_enabled: true,
             sleep_delta_k: 0.25,
             pinned: HashSet::new(),
+            plants: crate::growth::PlantStand::new(),
         }
     }
 
@@ -294,6 +297,66 @@ impl VoxelGrid {
             chunk.moisture[index] = moisture.max(0.0);
             chunk.sleeping = false;
         }
+    }
+
+    pub fn moisture(&self, x: i32, y: i32, z: i32) -> f32 {
+        let (coord, index) = split_coord(x, y, z);
+        self.chunks
+            .get(&coord)
+            .map(|c| c.moisture[index])
+            .unwrap_or(0.0)
+    }
+
+    pub fn set_soil_hardness(&mut self, x: i32, y: i32, z: i32, hardness: f32) {
+        if self.get_material(x, y, z) != MaterialId::SOIL {
+            return;
+        }
+        self.set_extra_scalar(
+            x,
+            y,
+            z,
+            crate::extras::channels::SOIL_HARDNESS,
+            hardness.clamp(0.0, 1.0),
+        );
+    }
+
+    pub fn soil_hardness(&self, x: i32, y: i32, z: i32) -> f32 {
+        if self.get_material(x, y, z) != MaterialId::SOIL {
+            return 1.0;
+        }
+        self.extra_scalar(x, y, z, crate::extras::channels::SOIL_HARDNESS)
+            .unwrap_or(0.45)
+    }
+
+    /// Fill a soil voxel with moisture, hardness, and temperature in one call.
+    pub fn set_soil(&mut self, x: i32, y: i32, z: i32, moisture: f32, hardness: f32, kelvin: f32) {
+        self.set_material(x, y, z, MaterialId::SOIL);
+        self.set_moisture(x, y, z, moisture);
+        self.set_soil_hardness(x, y, z, hardness);
+        self.set_temperature(x, y, z, kelvin);
+    }
+
+    pub fn clear_voxel(&mut self, x: i32, y: i32, z: i32) {
+        let (coord, index) = split_coord(x, y, z);
+        if let Some(chunk) = self.chunks.get_mut(&coord) {
+            chunk.material[index] = 0;
+            chunk.region[index] = 0;
+            chunk.temperature[index] = self.ambient_k;
+            chunk.moisture[index] = 0.0;
+            chunk.fuel_mass[index] = 0.0;
+            chunk.density[index] = 0.0;
+            chunk.strength[index] = 0.0;
+            chunk.grain_x[index] = 1.0;
+            chunk.grain_y[index] = 0.0;
+            chunk.grain_z[index] = 0.0;
+            chunk.char_fraction[index] = 0.0;
+            chunk.liquid_frac[index] = 0.0;
+            chunk.vapor_frac[index] = 0.0;
+            chunk.reaction[index] = 0.0;
+            chunk.flags[index] = 0;
+            chunk.sleeping = false;
+        }
+        self.pinned.remove(&(x, y, z));
     }
 
     pub fn set_region(&mut self, x: i32, y: i32, z: i32, region: crate::dna::RegionId) {

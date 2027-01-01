@@ -59,6 +59,21 @@ impl MaterialId {
     pub const ALUMINUM: Self = Self(8);
     pub const CONCRETE: Self = Self(9);
     pub const WATER: Self = Self(10);
+    pub const GREEN_WOOD: Self = Self(11);
+    pub const LEAF: Self = Self(12);
+    pub const ROOT: Self = Self(13);
+    pub const FRUIT: Self = Self(14);
+
+    pub fn is_plant(self) -> bool {
+        matches!(
+            self,
+            Self::GREEN_WOOD | Self::LEAF | Self::ROOT | Self::FRUIT
+        )
+    }
+
+    pub fn is_soil_like(self) -> bool {
+        self == Self::SOIL
+    }
 }
 
 /// One row of the static material table.
@@ -316,6 +331,88 @@ pub const MATERIALS: &[Material] = &[
         fracture_strength: 0.0,
         damping: 0.2,
         combustible: false,
+    },
+    Material {
+        id: MaterialId::GREEN_WOOD,
+        name: "green_wood",
+        class: BehaviorClass::Rigid,
+        // Living sapwood is wetter and slightly less dense than air-dry
+        // structural softwood. Density 450 kg/m^3 sits in the green Douglas-fir
+        // / cotton-stem range used by forest and crop models.
+        density: 450.0,
+        specific_heat: 1600.0,
+        conductivity: 0.15,
+        // Green wood holds more water than air-dry lumber, so piloted ignition
+        // is delayed relative to the dry softwood table row. 300 °C is retained
+        // as the dry-surface ignition temperature once moisture has left.
+        ignition_temperature: 573.15,
+        heat_of_combustion: 17.5e6,
+        moisture_capacity: 0.80,
+        // Green wood is weaker than dry clear wood. Bonds use 70% of the
+        // Wood Handbook Douglas-fir 12% MC compression values.
+        bond_along_grain: 35.0e6,
+        bond_across_grain: 4.2e6,
+        youngs_modulus: 9.0e9,
+        yield_strength: 35.0e6,
+        fracture_strength: 35.0e6,
+        damping: 0.04,
+        combustible: true,
+    },
+    Material {
+        id: MaterialId::LEAF,
+        name: "leaf",
+        class: BehaviorClass::Soft,
+        density: 300.0,
+        specific_heat: 1800.0,
+        conductivity: 0.10,
+        ignition_temperature: 553.15,
+        heat_of_combustion: 16.0e6,
+        moisture_capacity: 1.50,
+        bond_along_grain: 1.5e6,
+        bond_across_grain: 1.5e6,
+        youngs_modulus: 20.0e6,
+        yield_strength: 1.5e6,
+        fracture_strength: 1.5e6,
+        damping: 0.12,
+        combustible: true,
+    },
+    Material {
+        id: MaterialId::ROOT,
+        name: "root",
+        class: BehaviorClass::Rigid,
+        density: 400.0,
+        specific_heat: 1700.0,
+        conductivity: 0.14,
+        ignition_temperature: 573.15,
+        heat_of_combustion: 16.5e6,
+        moisture_capacity: 0.90,
+        bond_along_grain: 18.0e6,
+        bond_across_grain: 3.0e6,
+        youngs_modulus: 4.0e9,
+        yield_strength: 18.0e6,
+        fracture_strength: 18.0e6,
+        damping: 0.06,
+        combustible: true,
+    },
+    Material {
+        id: MaterialId::FRUIT,
+        name: "fruit",
+        class: BehaviorClass::Soft,
+        // Cotton bolls, cones, and grass seed heads. Density is a moist fruit
+        // value, not dry lint.
+        density: 350.0,
+        specific_heat: 1900.0,
+        conductivity: 0.09,
+        ignition_temperature: 553.15,
+        heat_of_combustion: 16.0e6,
+        moisture_capacity: 1.20,
+        bond_along_grain: 0.8e6,
+        bond_across_grain: 0.8e6,
+        youngs_modulus: 8.0e6,
+        yield_strength: 0.8e6,
+        fracture_strength: 0.8e6,
+        damping: 0.14,
+        combustible: true,
     },
 ];
 

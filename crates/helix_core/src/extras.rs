@@ -80,4 +80,8 @@ pub mod channels {
     pub const GRANULAR_PACKING: &str = "granular.packing";
     pub const FLUID_FILL: &str = "fluid.fill";
     pub const FLUID_VELOCITY: &str = "fluid.velocity";
+    /// Soil compaction / hardness, 0 loose to 1 rock-hard.
+    pub const SOIL_HARDNESS: &str = "soil.hardness";
+    /// Snow or ice load sitting on a plant voxel, kg.
+    pub const SNOW_LOAD: &str = "plant.snow_kg";
 }

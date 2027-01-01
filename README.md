@@ -7,8 +7,8 @@ This repository used to be a standalone Rust/`wgpu` sketch with its own window, 
 ## Architecture
 
 ```
-crates/helix_core     pure Rust: materials, DNA, chunks, heat, bonds, plant genome
-crates/helix_gdext    godot-rust (gdext) classes HelixVoxelGrid and HelixPlantGenome
+crates/helix_core     pure Rust: materials, DNA, chunks, heat, bonds, weather, plant growth
+crates/helix_gdext    godot-rust (gdext) classes HelixVoxelGrid, HelixPlantGenome, and HelixPlant
 addons/helix_engine   drop-in Godot addon (.gdextension + staged libraries)
 demo/                 small Godot project that loads the addon
 ```
@@ -138,9 +138,23 @@ Each step, default 1/20 s:
 
 Chunks are updated in parallel with Rayon. Each chunk reads the previous step, so neighbor boundaries stay consistent.
 
-## Plant genome
+## Plant growth
 
-`HelixPlantGenome` stores genes only. There is no growth simulation in this milestone.
+`HelixPlantGenome.from_species` loads a species biology table. Growth is not a generic L-system. Each daily step reads soil hardness, moisture, saturation/mud, soil temperature, frozen state, sky exposure, air temperature, precipitation, and the existing wind field. A weather regime (`calm`, `windy`, `rainy`, `snowy`, `stormy`, `dry`) sets those drivers.
+
+Phenology advances on growing degree days with a species base temperature. Carbon comes from light-use efficiency times intercepted PAR, limited by soil water and transpiration. Architecture follows the species: cotton spiral nodes and fruiting branches, Douglas-fir whorls and a dominant leader, switchgrass distichous tillers. Plants are voxels of `green_wood`, `leaf`, `root`, and `fruit`, so heat, fire, and grain-aware bonds still apply.
+
+| Species | Biology used |
+| --- | --- |
+| Upland cotton, *Gossypium hirsutum* | Base 15.6 °C. Square, flower, and open boll from University of Georgia Extension DD-60s (Ritchie et al. 2004, CAES C1244), converted by 5/9 |
+| Douglas-fir, *Pseudotsuga menziesii* | Height grows over time from thermal time, water, and light. Validated against King 1966 site index 110. Larsen and Hann 1987 is only a diameter cross-check |
+| Switchgrass, *Panicum virgatum* | Warm-season grass, base 10 °C, distichous tillers, high root:shoot |
+
+Anchorage uses root mass and soil shear. Saturated mud is much weaker. Wind drag is `0.5 rho Cd A v^2` and produces a turning moment at the base. If the moment exceeds anchorage the plant topples; if stem stress exceeds the green-wood bending strength the stem snaps. Snow adds mass on the canopy.
+
+Growth uses a daily step. `fast_forward_years` can run many years for level generation and is deterministic for a given seed.
+
+Op-era/Cognition was searched on every branch, tag, commit, and path, including scripts, scenes, prefabs, and addons, for cotton, boll, plant, grow, growth, seed, germin, crop, GDD, and degree. The repository has only `main`, two commits, and no cotton growth system. Nothing from it was reused.
 
 | Gene | Meaning |
 | --- | --- |
@@ -150,30 +164,30 @@ Chunks are updated in parallel with Rayon. Each chunk reads the previous step, s
 | `water_min`, `water_max` | Water-availability tolerance, 0..1 |
 | `temperature_min_k`, `temperature_max_k` | Temperature tolerance |
 
-A later growth step will read `soil_hardness`, `soil_moisture`, `wind`, `water_availability`, and `temperature_k`. `environment_stress` reports tolerance exceedance and response weights. It does not grow the plant.
-
 ## Add the addon to a Godot project
 
 1. Install Rust 1.94 or newer.
 2. From this repository, run `bash scripts/build_addon.sh release` (or `debug`).
 3. Copy `addons/helix_engine` into the Godot project so the path is `res://addons/helix_engine/helix_engine.gdextension`.
 4. Open the project once, or add that path to `.godot/extension_list.cfg`.
-5. Use `HelixVoxelGrid` and `HelixPlantGenome` from GDScript.
+5. Use `HelixVoxelGrid`, `HelixPlantGenome`, and `HelixPlant` from GDScript.
 
 The checked-in `.gdextension` targets Godot 4.4 API compatibility, so the same library loads on 4.4 and later, including the 4.8 editor used for the proof run.
 
 ### GDScript surface
 
-`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`.
+`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`.
 
-`HelixPlantGenome`: `set_genes`, `environment_stress`.
+`HelixPlantGenome`: `from_species`, `species`, `set_genes`, `environment_stress`.
+
+`HelixPlant`: `plant_seed`, `get_id`, `state`.
 
 Face index: 0 = -X, 1 = +X, 2 = -Y, 3 = +Y, 4 = -Z, 5 = +Z.
 
 ## Tests
 
 ```bash
-cargo test -p helix_core --test foundation -- --nocapture
+cargo test -p helix_core --tests -- --nocapture
 bash scripts/build_addon.sh debug
 godot --headless --path demo --script res://proof.gd
 godot --headless --path demo --script res://headless_test.gd
@@ -209,6 +223,22 @@ Ignition sources: Babrauskas and Parker, *Ignitability Measurements with the Con
 Beam sources: Wood Handbook Table 5-3a, Douglas-fir, 12% MC, compression parallel 50.0 MPa and compression perpendicular 6.0 MPa. The 45° value is Hankinson's formula, 10.714 MPa. Measured stresses matched those values within 2%.
 
 Steel source: EN 1993-1-2:2005 Table 3.1. Aluminum melt 933 K: Incropera Table A.1. Aluminum latent heat 397 kJ/kg. Water fusion 334 kJ/kg and vaporization 2.26 MJ/kg.
+
+Plant growth, measured on the development VM:
+
+| Check | Result |
+| --- | --- |
+| Cotton first square / flower / open boll at 30 °C | 316.80 / 532.80 / 1195.20 °C-days vs targets 305.56 / 522.22 / 1194.44 from UGA C1244 DD-60s 550 / 940 / 2150 |
+| Douglas-fir height vs King 1966 site index 110 | age 10: 8.054 m vs 8.169 m (1.4%); age 20: 13.998 m vs 16.429 m (14.8%); age 30: 18.500 m vs 23.287 m (20.6%); tolerance 35% |
+| Larsen and Hann 1987 cross-check only | age 10/20/30 relative departure 15.6% / 15.4% / 16.9%; height is not computed from that equation |
+| Soft moist vs hard dry cotton roots after 40 days | 0.408 m vs 0.194 m |
+| Firm soil vs saturated mud, 22 m/s | firm stands, mud topples; critical winds 26.01 m/s and 10.10 m/s |
+| Reference fir toppling wind | 32.54 m/s. Nicoll, Gardiner, Peace 2005: 24–28 m/s; ForestGALES examples 19–23 m/s |
+| Dry or cold seed | stays a seed |
+| Same seed, two runs | identical height, root depth, GDD, nodes, leaf area, shoot mass |
+| 8 plants, 20 years | 2.36 s, budget 6.0 s |
+
+Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 
 ## Windows
 

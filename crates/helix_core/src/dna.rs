@@ -23,6 +23,10 @@ impl RegionId {
     pub const BONE: Self = Self(14);
     pub const BLOOD: Self = Self(15);
     pub const HAIR: Self = Self(16);
+    pub const PLANT_STEM: Self = Self(20);
+    pub const PLANT_LEAF: Self = Self(21);
+    pub const PLANT_ROOT: Self = Self(22);
+    pub const PLANT_FRUIT: Self = Self(23);
 
     pub fn name(self) -> &'static str {
         match self.0 {
@@ -35,6 +39,10 @@ impl RegionId {
             14 => "bone",
             15 => "blood",
             16 => "hair",
+            20 => "plant_stem",
+            21 => "plant_leaf",
+            22 => "plant_root",
+            23 => "plant_fruit",
             _ => "custom",
         }
     }
