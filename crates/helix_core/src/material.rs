@@ -63,6 +63,8 @@ impl MaterialId {
     pub const LEAF: Self = Self(12);
     pub const ROOT: Self = Self(13);
     pub const FRUIT: Self = Self(14);
+    /// Air voxel that can hold vapor. Not a solid.
+    pub const AIR: Self = Self(15);
 
     pub fn is_plant(self) -> bool {
         matches!(
@@ -413,6 +415,24 @@ pub const MATERIALS: &[Material] = &[
         fracture_strength: 0.8e6,
         damping: 0.14,
         combustible: true,
+    },
+    Material {
+        id: MaterialId::AIR,
+        name: "air",
+        class: BehaviorClass::Fluid,
+        density: 1.161,
+        specific_heat: 1007.0,
+        conductivity: 0.0263,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.0,
+        bond_along_grain: 0.0,
+        bond_across_grain: 0.0,
+        youngs_modulus: 1.0e5,
+        yield_strength: 0.0,
+        fracture_strength: 0.0,
+        damping: 0.2,
+        combustible: false,
     },
 ];
 

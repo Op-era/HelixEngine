@@ -36,6 +36,8 @@ pub struct Chunk {
     pub char_fraction: Vec<f32>,
     pub liquid_frac: Vec<f32>,
     pub vapor_frac: Vec<f32>,
+    /// Free vapor mass in this voxel, kg. Bound water stays in moisture.
+    pub vapor_kg: Vec<f32>,
     pub reaction: Vec<f32>,
     pub flags: Vec<u8>,
     pub extras: ExtraChannels,
@@ -61,6 +63,7 @@ impl Chunk {
             char_fraction: vec![0.0; CHUNK_VOXELS],
             liquid_frac: vec![0.0; CHUNK_VOXELS],
             vapor_frac: vec![0.0; CHUNK_VOXELS],
+            vapor_kg: vec![0.0; CHUNK_VOXELS],
             reaction: vec![0.0; CHUNK_VOXELS],
             flags: vec![0; CHUNK_VOXELS],
             extras: ExtraChannels::new(),

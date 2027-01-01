@@ -13,6 +13,7 @@ pub mod grid;
 pub mod growth;
 pub mod heat;
 pub mod material;
+pub mod moisture;
 pub mod noise;
 pub mod plant;
 pub mod response;
