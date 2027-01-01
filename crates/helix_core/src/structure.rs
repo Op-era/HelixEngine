@@ -300,7 +300,7 @@ impl VoxelGrid {
                 torn || capacity <= 1.0
             }
             crate::failure::FailureKind::Brittle => {
-                let compression = axis == 1 && b[1] > a[1] && self.is_support(a[0], a[1], a[2]);
+                let compression = self.bond_in_compression(a, b, axis);
                 let limit = if compression {
                     mech.compression_pa
                 } else {
@@ -326,6 +326,27 @@ impl VoxelGrid {
                 offset[1] -= 0.0002 * (stress / mech.yield_pa.max(1.0)).min(2.0);
                 stress > mech.ultimate_pa * 2.0
             }
+        }
+    }
+
+    /// Vertical bonds are compression when the free voxel sits above its support,
+    /// and tension when it hangs below. Horizontal bonds are treated as tension
+    /// on the outer fiber of the approximate cantilever.
+    fn bond_in_compression(&self, a: [i32; 3], b: [i32; 3], axis: usize) -> bool {
+        if axis != 1 {
+            return false;
+        }
+        let a_support = self.is_support(a[0], a[1], a[2]);
+        let b_support = self.is_support(b[0], b[1], b[2]);
+        if a_support && !b_support {
+            b[1] > a[1]
+        } else if b_support && !a_support {
+            a[1] > b[1]
+        } else {
+            // Standing stack: the lower voxel is closer to the ground support.
+            a[1] != b[1] && (a[1].min(b[1]) >= 0)
+                && self.loads.iter().any(|load| load.force[1] < 0.0)
+                && !self.loads.iter().any(|load| load.force[1] > 0.0)
         }
     }
 
@@ -651,7 +672,7 @@ impl Lattice {
                 if axis != 1 {
                     if let Some(profile) = crate::catalog::profile(self.dna[i].material) {
                         if profile.modulus_of_rupture_pa > 0.0
-                            && crate::char::is_charring_wood(self.dna[i].material)
+                            && profile.ductility_class.eq_ignore_ascii_case("grain")
                         {
                             let scale = if ca > 1.0 {
                                 let cold = crate::material::material(self.dna[i].material)

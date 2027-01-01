@@ -343,8 +343,8 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
 
                 // Face flux is handled by the thermally thick surface stack.
                 let mut t = energy / cap;
-                if id == MaterialId::WATER || crate::response::melt_point(id).is_some() {
-                    let mass = if id == MaterialId::WATER {
+                if crate::catalog::is_water_cycle(id) || crate::response::melt_point(id).is_some() {
+                    let mass = if crate::catalog::is_water_cycle(id) {
                         chunk.density[i] * volume
                     } else {
                         dry_mass
@@ -474,14 +474,11 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
 }
 
 fn reaction_progress(id: MaterialId, temperature: f32, previous: f32) -> f32 {
-    match crate::response::reaction_of(id) {
-        crate::response::ReactionKind::Dehydration if temperature >= 398.15 => {
-            (previous + 0.02).min(1.0)
-        }
-        crate::response::ReactionKind::Spalling if temperature >= 573.15 => 1.0,
-        crate::response::ReactionKind::Softening if temperature >= 823.15 => {
-            (previous + 0.02).min(1.0)
-        }
+    match crate::catalog::baked_reaction(id, temperature) {
+        crate::response::ReactionKind::Dehydration => (previous + 0.02).min(1.0),
+        crate::response::ReactionKind::Spalling => 1.0,
+        crate::response::ReactionKind::Softening => (previous + 0.02).min(1.0),
+        crate::response::ReactionKind::PyrolysisChar => (previous + 0.01).min(1.0),
         _ => previous,
     }
 }

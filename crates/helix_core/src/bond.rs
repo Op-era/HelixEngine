@@ -76,17 +76,18 @@ pub fn voxel_capacity_from_parts(
 /// the factor is 0.70, matching the green-wood table row. Other materials
 /// ignore moisture for bond strength.
 pub fn moisture_strength_factor(id: MaterialId, moisture: f32) -> f32 {
-    match id {
-        MaterialId::SOFTWOOD | MaterialId::HARDWOOD | MaterialId::GREEN_WOOD | MaterialId::ROOT => {
-            if moisture <= 0.12 {
-                1.0
-            } else if moisture >= 0.30 {
-                0.70
-            } else {
-                1.0 - 0.30 * (moisture - 0.12) / 0.18
-            }
-        }
-        _ => 1.0,
+    let shrink = crate::catalog::profile(id)
+        .map(|p| p.moisture_shrinkage)
+        .unwrap_or(0.0);
+    if shrink <= 0.0 {
+        return 1.0;
+    }
+    if moisture <= 0.12 {
+        1.0
+    } else if moisture >= 0.30 {
+        0.70
+    } else {
+        1.0 - 0.30 * (moisture - 0.12) / 0.18
     }
 }
 

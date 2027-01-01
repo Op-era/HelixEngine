@@ -15,7 +15,6 @@ pub const NODE_DX: [f32; SURFACE_NODES] = [0.0004, 0.0008, 0.0016, 0.0032, 0.006
 /// Combined convection coefficient at ignition, W/(m^2·K). Janssens reports
 /// about 35 W/(m^2·K) for wood in the cone calorimeter.
 const H_CONV: f32 = 22.0;
-const EMISSIVITY: f32 = 0.88;
 const STEFAN: f32 = 5.670_374_4e-8;
 
 #[derive(Clone, Debug)]
@@ -53,11 +52,7 @@ impl SurfaceStack {
 /// factor so piloted ignition times land near cone-calorimeter measurements
 /// while the 1/q^2 thermally thick scaling is preserved.
 pub fn ignition_inertia_scale(mat: &Material) -> f32 {
-    if mat.combustible {
-        2.6
-    } else {
-        1.0
-    }
+    crate::catalog::ignition_inertia_scale(mat.id)
 }
 
 pub fn step_stack(
@@ -82,7 +77,8 @@ pub fn step_stack(
         if i == 0 {
             energy += flux * area * dt;
             let t = stack.temperature[0];
-            let loss = H_CONV * (t - ambient) + EMISSIVITY * STEFAN * (t.powi(4) - ambient.powi(4));
+            let emissivity = crate::catalog::emissivity(mat.id).clamp(0.01, 1.0);
+            let loss = H_CONV * (t - ambient) + emissivity * STEFAN * (t.powi(4) - ambient.powi(4));
             energy -= loss * area * dt;
         }
         let left_t = if i == 0 {

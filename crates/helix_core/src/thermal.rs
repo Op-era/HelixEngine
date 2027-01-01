@@ -43,13 +43,14 @@ pub fn thermal_expansion_coeff(id: MaterialId, grain: [f32; 3], axis: [f32; 3]) 
 pub const WOOD_MOISTURE_SHRINKAGE: f32 = 0.20;
 
 pub fn moisture_strain(id: MaterialId, grain: [f32; 3], axis: [f32; 3], moisture_delta: f32) -> f32 {
-    match id {
-        MaterialId::SOFTWOOD | MaterialId::HARDWOOD | MaterialId::GREEN_WOOD | MaterialId::ROOT => {
-            let across = 1.0 - dot(grain, axis).abs();
-            WOOD_MOISTURE_SHRINKAGE * moisture_delta * across
-        }
-        _ => 0.0,
+    let shrink = crate::catalog::profile(id)
+        .map(|p| p.moisture_shrinkage)
+        .unwrap_or(0.0);
+    if shrink <= 0.0 {
+        return 0.0;
     }
+    let across = 1.0 - dot(grain, axis).abs();
+    shrink * moisture_delta * across
 }
 
 pub fn thermal_shock_limit_k(id: MaterialId, _tempered: bool) -> f32 {
@@ -136,24 +137,42 @@ impl VoxelGrid {
             if delta > limit {
                 cracks.push((x, y, z));
             }
-            // Concrete spalls when a thermal gradient and free moisture coincide.
-            if dna.material == MaterialId::CONCRETE && delta > 50.0 && dna.moisture > 0.02 {
+            // Spalling bands crack when a thermal gradient and free moisture coincide.
+            let reaction = crate::catalog::baked_reaction(dna.material, dna.temperature);
+            if reaction == crate::response::ReactionKind::Spalling && delta > 50.0 && dna.moisture > 0.02
+            {
                 cracks.push((x, y, z));
             }
-            // Wood checks as it dries or chars.
+            // Charring materials check as they dry or char.
             if crate::char::is_charring_wood(dna.material) {
                 let m0 = self.moisture_ref.get(&(x, y, z)).copied().unwrap_or(dna.moisture);
                 if (m0 - dna.moisture) > 0.08 || dna.char_fraction > 0.35 {
                     cracks.push((x, y, z));
                 }
             }
-            let softening = crate::catalog::profile(dna.material)
-                .map(|p| p.bands.iter().any(|b| b.failure_mode == crate::catalog::FailureMode::Flow && dna.temperature >= b.min_k))
-                .unwrap_or(false);
-            if softening && dna.temperature >= GLASS_SOFTENING_K {
-                let sag = 0.15 * dt * ((dna.temperature - GLASS_SOFTENING_K) / 50.0).clamp(0.0, 4.0);
-                let offset = self.voxel_offset.entry((x, y, z)).or_insert([0.0; 3]);
-                offset[1] -= sag;
+            let behavior = crate::catalog::behavior_at(dna.material, dna.temperature);
+            let softening = matches!(
+                behavior,
+                crate::catalog::BandBehavior::Softening | crate::catalog::BandBehavior::Liquid
+            ) || crate::catalog::baked_failure_mode(dna.material, dna.temperature)
+                == crate::catalog::FailureMode::Flow;
+            if softening {
+                let start = crate::catalog::profile(dna.material)
+                    .and_then(|p| {
+                        p.bands
+                            .iter()
+                            .find(|b| {
+                                b.behavior == crate::catalog::BandBehavior::Softening
+                                    || b.failure_mode == crate::catalog::FailureMode::Flow
+                            })
+                            .map(|b| b.min_k)
+                    })
+                    .unwrap_or(GLASS_SOFTENING_K);
+                if dna.temperature >= start {
+                    let sag = 0.15 * dt * ((dna.temperature - start) / 50.0).clamp(0.0, 4.0);
+                    let offset = self.voxel_offset.entry((x, y, z)).or_insert([0.0; 3]);
+                    offset[1] -= sag;
+                }
             }
         }
         cracks.sort_unstable();
@@ -194,14 +213,16 @@ impl VoxelGrid {
         }
     }
 
-    /// Quench every exposed glass voxel toward water temperature.
+    /// Quench every occupied voxel toward water temperature. Shock cracking
+    /// then uses the material's authored `max_delta_t_k` and cooling-rate limit.
     pub fn quench_glass_with_water(&mut self, water_k: f32) {
+        self.quench_with_water(water_k);
+    }
+
+    pub fn quench_with_water(&mut self, water_k: f32) {
         let voxels = self.occupied_voxels();
         for [x, y, z] in voxels {
-            let name = crate::catalog::profile(self.get_material(x, y, z))
-                .map(|p| p.name)
-                .unwrap_or_default();
-            if !name.contains("glass") {
+            if self.get_material(x, y, z) == MaterialId::EMPTY {
                 continue;
             }
             let t = self.temperature(x, y, z);

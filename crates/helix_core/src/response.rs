@@ -5,7 +5,7 @@
 //! strength and stiffness fall with temperature. Melted solids become fluid
 //! state only; this milestone does not transport fluid or vapor.
 
-use crate::dna::{BOILING_K, LATENT_HEAT_VAPORIZATION};
+use crate::dna::LATENT_HEAT_VAPORIZATION;
 use crate::material::{material, BehaviorClass, MaterialId};
 
 pub const FREEZING_K: f32 = 273.15;
@@ -118,46 +118,45 @@ const GLASS_STIFFNESS: &[(f32, f32)] = &[
 ];
 
 pub fn reaction_of(id: MaterialId) -> ReactionKind {
-    match id {
-        MaterialId::SOFTWOOD
-        | MaterialId::HARDWOOD
-        | MaterialId::GREEN_WOOD
-        | MaterialId::LEAF
-        | MaterialId::ROOT
-        | MaterialId::FRUIT => ReactionKind::PyrolysisChar,
-        MaterialId::GYPSUM => ReactionKind::Dehydration,
-        MaterialId::GLASS => ReactionKind::Softening,
-        MaterialId::CONCRETE => ReactionKind::Spalling,
-        MaterialId::STEEL | MaterialId::ALUMINUM => ReactionKind::Melting,
-        MaterialId::WATER => ReactionKind::WaterCycle,
-        _ => ReactionKind::None,
+    if let Some(profile) = crate::catalog::profile(id) {
+        if let Some(band) = profile.bands.iter().find(|b| b.reaction != ReactionKind::None) {
+            return band.reaction;
+        }
+        if profile.melt_point_k > 0.0 {
+            return ReactionKind::Melting;
+        }
+        if profile.char_rate_m_per_min > 0.0 {
+            return ReactionKind::PyrolysisChar;
+        }
+        return ReactionKind::None;
     }
+    ReactionKind::None
 }
 
 pub fn melt_point(id: MaterialId) -> Option<f32> {
-    match id {
-        MaterialId::WATER => Some(FREEZING_K),
-        MaterialId::ALUMINUM => Some(ALUMINUM_MELT_K),
-        MaterialId::STEEL => Some(STEEL_MELT_K),
-        _ => None,
-    }
+    crate::catalog::profile(id).and_then(|p| {
+        if p.melt_point_k > 0.0 {
+            Some(p.melt_point_k)
+        } else {
+            None
+        }
+    })
 }
 
 pub fn latent_fusion(id: MaterialId) -> f32 {
-    match id {
-        MaterialId::WATER => LATENT_HEAT_FUSION_WATER,
-        MaterialId::ALUMINUM => LATENT_HEAT_FUSION_ALUMINUM,
-        MaterialId::STEEL => LATENT_HEAT_FUSION_STEEL,
-        _ => 0.0,
-    }
+    crate::catalog::profile(id)
+        .map(|p| p.latent_fusion_j_kg)
+        .unwrap_or(0.0)
 }
 
 pub fn boil_point(id: MaterialId) -> Option<f32> {
-    if id == MaterialId::WATER {
-        Some(BOILING_K)
-    } else {
-        None
-    }
+    crate::catalog::profile(id).and_then(|p| {
+        if p.boil_point_k > 0.0 {
+            Some(p.boil_point_k)
+        } else {
+            None
+        }
+    })
 }
 
 pub fn strength_retention(id: MaterialId, temperature_k: f32) -> f32 {
@@ -232,11 +231,9 @@ pub fn enthalpy_j(id: MaterialId, mass: f32, body: PhaseBody) -> f32 {
     let melt = melt_point(id).unwrap_or(0.0);
     let boil = boil_point(id).unwrap_or(0.0);
     let lf = latent_fusion(id);
-    let lv = if id == MaterialId::WATER {
-        LATENT_HEAT_VAPORIZATION
-    } else {
-        0.0
-    };
+    let lv = crate::catalog::profile(id)
+        .map(|p| p.latent_vapor_j_kg)
+        .unwrap_or(0.0);
 
     let h_melt = solid_c * melt;
     let h_liquid = |t: f32| h_melt + lf + liquid_c * (t - melt);
@@ -303,7 +300,9 @@ fn body_from_enthalpy(id: MaterialId, mass: f32, enthalpy: f32) -> PhaseBody {
             vapor_frac: 0.0,
         };
     }
-    let lv = LATENT_HEAT_VAPORIZATION;
+    let lv = crate::catalog::profile(id)
+        .map(|p| p.latent_vapor_j_kg.max(1.0))
+        .unwrap_or(LATENT_HEAT_VAPORIZATION);
     let h_vapor_start = h_boil_start + lv;
     if h < h_vapor_start {
         return PhaseBody {
@@ -320,7 +319,7 @@ fn body_from_enthalpy(id: MaterialId, mass: f32, enthalpy: f32) -> PhaseBody {
 }
 
 fn solid_cp(id: MaterialId) -> f32 {
-    if id == MaterialId::WATER {
+    if crate::catalog::is_water_cycle(id) {
         ICE_SPECIFIC_HEAT
     } else {
         material(id).map(|m| m.specific_heat).unwrap_or(1000.0)
@@ -328,7 +327,7 @@ fn solid_cp(id: MaterialId) -> f32 {
 }
 
 fn liquid_cp(id: MaterialId) -> f32 {
-    if id == MaterialId::WATER {
+    if crate::catalog::is_water_cycle(id) {
         WATER_SPECIFIC_HEAT
     } else {
         material(id).map(|m| m.specific_heat).unwrap_or(1000.0)
@@ -336,7 +335,7 @@ fn liquid_cp(id: MaterialId) -> f32 {
 }
 
 fn vapor_cp(id: MaterialId) -> f32 {
-    if id == MaterialId::WATER {
+    if crate::catalog::is_water_cycle(id) {
         STEAM_SPECIFIC_HEAT
     } else {
         liquid_cp(id)

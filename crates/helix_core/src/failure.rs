@@ -54,101 +54,49 @@ pub struct Mechanics {
 }
 
 pub fn mechanics(id: MaterialId) -> Mechanics {
-    match id {
-        MaterialId::STEEL => Mechanics {
-            kind: FailureKind::Ductile,
-            // EN 10025-2 S275, thickness <= 16 mm: fy = 275 MPa,
-            // Rm = 410-560 MPa. 430 MPa is inside that range.
-            yield_pa: 275.0e6,
-            ultimate_pa: 430.0e6,
-            // EN 10025-2 minimum elongation, L0 = 5.65 sqrt(S0), 3-40 mm:
-            // S275 longitudinal 23%, transverse 21%; S355 transverse 20%.
-            // The solver uses 20% as the requested structural-steel break strain.
-            elongation: 0.20,
-            tension_pa: 430.0e6,
-            compression_pa: 430.0e6,
-            modulus_of_rupture_pa: 0.0,
-        },
-        MaterialId::ALUMINUM => Mechanics {
-            kind: FailureKind::Ductile,
-            yield_pa: 90.0e6,
-            ultimate_pa: 110.0e6,
-            elongation: 0.12,
-            tension_pa: 110.0e6,
-            compression_pa: 110.0e6,
-            modulus_of_rupture_pa: 0.0,
-        },
-        MaterialId::GLASS => Mechanics {
-            kind: FailureKind::Brittle,
-            yield_pa: 40.0e6,
-            ultimate_pa: 40.0e6,
-            elongation: 0.001,
-            // NGA / Pilkington: annealed soda-lime mean modulus of rupture
-            // about 41 MPa. The table uses 40 MPa.
-            tension_pa: 40.0e6,
-            compression_pa: 1000.0e6,
-            modulus_of_rupture_pa: 40.0e6,
-        },
-        MaterialId::CONCRETE => Mechanics {
-            kind: FailureKind::Brittle,
-            yield_pa: 3.0e6,
-            ultimate_pa: 3.0e6,
-            elongation: 0.0002,
-            // Representative structural concrete: tension about 3 MPa,
-            // compression about 30 MPa.
-            tension_pa: 3.0e6,
-            compression_pa: 30.0e6,
-            modulus_of_rupture_pa: 3.0e6,
-        },
-        MaterialId::STONE => Mechanics {
-            kind: FailureKind::Brittle,
-            yield_pa: 4.8e6,
-            ultimate_pa: 4.8e6,
-            elongation: 0.0003,
-            tension_pa: 4.8e6,
-            compression_pa: 130.0e6,
-            modulus_of_rupture_pa: 4.8e6,
-        },
-        MaterialId::SOFTWOOD | MaterialId::HARDWOOD | MaterialId::GREEN_WOOD => {
-            let mor = if id == MaterialId::HARDWOOD {
-                101.0e6
-            } else if id == MaterialId::GREEN_WOOD {
-                53.0e6
+    if let Some(profile) = crate::catalog::profile(id) {
+        let kind = match profile.ductility_class.to_ascii_lowercase().as_str() {
+            "ductile" => FailureKind::Ductile,
+            "grain" | "wood" => FailureKind::Wood,
+            "soft" => FailureKind::Soft,
+            _ => FailureKind::Brittle,
+        };
+        let yield_pa = if profile.yield_pa > 0.0 {
+            profile.yield_pa
+        } else {
+            material(id).map(|m| m.yield_strength).unwrap_or(1.0e6)
+        };
+        let ultimate_pa = if profile.ultimate_pa > 0.0 {
+            profile.ultimate_pa
+        } else {
+            material(id).map(|m| m.fracture_strength).unwrap_or(yield_pa)
+        };
+        return Mechanics {
+            kind,
+            yield_pa,
+            ultimate_pa,
+            elongation: profile.elongation.max(1.0e-5),
+            tension_pa: if profile.tension_pa > 0.0 {
+                profile.tension_pa
             } else {
-                // Wood Handbook FPL-GTR-282 Table 5-3a, Douglas-fir coast,
-                // 12% MC: modulus of rupture 12,400 psi = 85.5 MPa.
-                85.5e6
-            };
-            Mechanics {
-                kind: FailureKind::Wood,
-                yield_pa: 0.70 * mor,
-                ultimate_pa: mor,
-                elongation: 0.02,
-                tension_pa: mor,
-                compression_pa: material(id)
-                    .map(|m| m.bond_along_grain)
-                    .unwrap_or(50.0e6),
-                modulus_of_rupture_pa: mor,
-            }
-        }
-        MaterialId::SOIL | MaterialId::LEAF | MaterialId::FRUIT | MaterialId::ROOT => Mechanics {
-            kind: FailureKind::Soft,
-            yield_pa: material(id).map(|m| m.yield_strength).unwrap_or(1.0e5),
-            ultimate_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e5),
-            elongation: 0.35,
-            tension_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e5),
-            compression_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e5),
-            modulus_of_rupture_pa: 0.0,
-        },
-        _ => Mechanics {
-            kind: FailureKind::Brittle,
-            yield_pa: material(id).map(|m| m.yield_strength).unwrap_or(1.0e6),
-            ultimate_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
-            elongation: 0.002,
-            tension_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
-            compression_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
-            modulus_of_rupture_pa: 0.0,
-        },
+                ultimate_pa
+            },
+            compression_pa: if profile.compression_pa > 0.0 {
+                profile.compression_pa
+            } else {
+                ultimate_pa
+            },
+            modulus_of_rupture_pa: profile.modulus_of_rupture_pa,
+        };
+    }
+    Mechanics {
+        kind: FailureKind::Brittle,
+        yield_pa: material(id).map(|m| m.yield_strength).unwrap_or(1.0e6),
+        ultimate_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
+        elongation: 0.002,
+        tension_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
+        compression_pa: material(id).map(|m| m.fracture_strength).unwrap_or(1.0e6),
+        modulus_of_rupture_pa: 0.0,
     }
 }
 

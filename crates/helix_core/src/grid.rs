@@ -465,7 +465,8 @@ impl VoxelGrid {
         if dna.material == MaterialId::EMPTY {
             return;
         }
-        if dna.material == MaterialId::WATER || crate::response::melt_point(dna.material).is_some()
+        if crate::catalog::is_water_cycle(dna.material)
+            || crate::response::melt_point(dna.material).is_some()
         {
             let mass = dna.density * self.voxel_volume();
             let body = crate::response::apply_phase_heat(
@@ -573,7 +574,7 @@ impl VoxelGrid {
                 let id = MaterialId(chunk.material[i]);
                 let Some(mat) = material(id) else { continue };
                 let mass = chunk.density[i] * volume;
-                if id == MaterialId::WATER || crate::response::melt_point(id).is_some() {
+                if crate::catalog::is_water_cycle(id) || crate::response::melt_point(id).is_some() {
                     energy += crate::response::enthalpy_j(
                         id,
                         mass,
