@@ -417,11 +417,18 @@ pub const MATERIALS: &[Material] = &[
 ];
 
 pub fn material(id: MaterialId) -> Option<&'static Material> {
-    MATERIALS.iter().find(|m| m.id == id)
+    MATERIALS
+        .iter()
+        .find(|m| m.id == id)
+        .or_else(|| crate::catalog::dynamic_material(id))
 }
 
 pub fn material_by_name(name: &str) -> Option<&'static Material> {
-    MATERIALS.iter().find(|m| m.name.eq_ignore_ascii_case(name))
+    if let Some(mat) = MATERIALS.iter().find(|m| m.name.eq_ignore_ascii_case(name)) {
+        return Some(mat);
+    }
+    let id = crate::catalog::id_by_name(name)?;
+    material(id)
 }
 
 /// Hankinson-style interpolation. `cos_theta` is the absolute cosine of the

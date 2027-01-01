@@ -161,38 +161,11 @@ pub fn boil_point(id: MaterialId) -> Option<f32> {
 }
 
 pub fn strength_retention(id: MaterialId, temperature_k: f32) -> f32 {
-    let c = temperature_k - 273.15;
-    match id {
-        MaterialId::STEEL => interpolate(STEEL_STRENGTH, c),
-        MaterialId::ALUMINUM => {
-            if temperature_k >= ALUMINUM_MELT_K {
-                0.0
-            } else if temperature_k <= 293.15 {
-                1.0
-            } else {
-                (1.0 - (temperature_k - 293.15) / (ALUMINUM_MELT_K - 293.15)).clamp(0.0, 1.0)
-            }
-        }
-        MaterialId::GLASS => interpolate(GLASS_STIFFNESS, c),
-        MaterialId::WATER => {
-            if temperature_k < FREEZING_K {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        _ => 1.0,
-    }
+    crate::catalog::baked_strength_retention(id, temperature_k)
 }
 
 pub fn stiffness_retention(id: MaterialId, temperature_k: f32) -> f32 {
-    let c = temperature_k - 273.15;
-    match id {
-        MaterialId::STEEL => interpolate(STEEL_STIFFNESS, c),
-        MaterialId::GLASS => interpolate(GLASS_STIFFNESS, c),
-        MaterialId::ALUMINUM => strength_retention(id, temperature_k),
-        _ => 1.0,
-    }
+    crate::catalog::baked_stiffness_retention(id, temperature_k)
 }
 
 fn interpolate(curve: &[(f32, f32)], x: f32) -> f32 {

@@ -3,6 +3,7 @@
 //! This crate has no Godot dependency. The GDExtension crate wraps [`VoxelGrid`].
 
 pub mod bond;
+pub mod catalog;
 pub mod char;
 pub mod debris;
 pub mod dna;
@@ -40,6 +41,7 @@ pub use dna::{
 };
 pub use extras::{channels, ExtraChannels};
 pub use grid::{VoxelGrid, CHUNK_SIZE, DEFAULT_HZ, DEFAULT_VOXEL_SIZE};
+pub use catalog::{load_helix_material_tres, parse_helix_material_tres};
 pub use material::{
     bond_strength, material, material_by_name, BehaviorClass, Material, MaterialId, MATERIALS,
 };
