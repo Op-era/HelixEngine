@@ -1,1 +1,0 @@
-// Placeholder for combustion simulation

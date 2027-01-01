@@ -1,0 +1,27 @@
+# HelixEngine roadmap
+
+Milestones are ordered. Later milestones depend on the DNA, region, and storage contracts from A. This file does not expand the scope of the current pull request.
+
+## A. Foundation
+
+Done when: the Godot 4.4+ GDExtension loads, the DNA and region schema, chunked heat sim, plant genome API, cargo tests, and headless Godot proof all pass.
+
+## B. Plant genome growth
+
+Done when: a seed grows from soil hardness, mud, swamp or dry ground, wind, rain, snow, and storms, including roots, leaning, and toppling.
+
+## C. Structural fracture
+
+Done when: grain-aware voxel bonds break under load and the broken pieces become debris rigid bodies.
+
+## D. Voxel characters
+
+Done when: bone, flesh, hair, and blood use the rigid, soft, strand, and fluid behavior classes on the existing DNA and region fields.
+
+## E. Mesh-to-DNA voxelizer
+
+Done when: an imported mesh is solid-filled, every interior voxel receives DNA and a tissue region, characters get procedural internal anatomy, and cuts open soft tissue, expose bone, and bleed.
+
+## F. LOD
+
+Done when: voxel worlds and characters can drop to coarser chunk and far-field representations without changing the simulation grid contract.
