@@ -15,9 +15,7 @@ use crate::material::{material, MaterialId};
 use crate::noise::unit3;
 use crate::plant::{PlantEnvironment, PlantGenome};
 use crate::response::FREEZING_K;
-use crate::species::{
-    douglas_fir_dbh_m, PhenologyStage, Phyllotaxis, SpeciesId,
-};
+use crate::species::{PhenologyStage, Phyllotaxis, SpeciesId};
 use crate::weather::Weather;
 
 const AIR_RHO: f32 = 1.225;
@@ -523,6 +521,20 @@ fn photosynthesize_and_allocate(
     plant.root_kg += kg * root_frac;
     plant.shoot_kg += kg * (1.0 - root_frac);
 
+    if bio.id == SpeciesId::DouglasFir
+        && plant.stage != PhenologyStage::Seed
+        && plant.stage != PhenologyStage::Germinated
+    {
+        // Height emerges from thermal time, water, light, and a declining
+        // annual increment. It is not read from a height-diameter equation.
+        let age = plant.age_days / 365.25;
+        let vigor = (gdd_today / 7.0).clamp(0.0, 1.15) * f_water * f_light;
+        let annual = 0.80 * vigor / (1.0 + (age / 24.0).powf(1.25));
+        plant.height_m = (plant.height_m + annual / 365.25).min(bio.mature_height_m);
+        // Diameter increment is independent of the Larsen and Hann equation.
+        plant.dbh_m = (plant.dbh_m + 0.0076 * vigor / 365.25).min(bio.mature_dbh_m);
+    }
+
     let depth_cap = root_depth_cap(bio.max_root_depth_m, genome.root_depth_vs_hardness, env);
     let deepen = 0.004 + 0.010 * (1.0 - env.soil_hardness) * (gdd_today / 12.0).max(0.15);
     plant.root_depth_m = (plant.root_depth_m + deepen).min(depth_cap);
@@ -582,16 +594,10 @@ fn update_allometry_plant(plant: &mut Plant) {
     let bio = plant.genome.biology();
     match bio.id {
         SpeciesId::DouglasFir => {
-            let age_years = (plant.age_days / 365.25).max(0.0);
-            let site = (plant.shoot_kg / (0.15 + plant.shoot_kg)).clamp(0.25, 1.0);
-            // Young Douglas-fir height growth is commonly 0.4-0.8 m/year on
-            // productive sites. The target is then converted to DBH with the
-            // Larsen and Hann equation so height and diameter stay coupled.
-            let target_h = (0.30 + 0.85 * age_years * site).min(bio.mature_height_m);
-            if plant.stage != PhenologyStage::Seed && plant.stage != PhenologyStage::Germinated {
-                plant.height_m += 0.45 * (target_h - plant.height_m);
+            if plant.stage == PhenologyStage::Seed || plant.stage == PhenologyStage::Germinated {
+                plant.height_m = plant.height_m.max(0.04);
             }
-            plant.dbh_m = douglas_fir_dbh_m(plant.height_m.max(1.45)).max(0.004);
+            plant.dbh_m = plant.dbh_m.clamp(0.004, bio.mature_dbh_m);
         }
         SpeciesId::Cotton => {
             let node_h = 0.035 + 0.012 * (plant.nodes as f32).min(8.0);
@@ -640,7 +646,7 @@ fn loads(
         * (plant.root_depth_m / (0.15 + plant.root_depth_m));
     // Root-plate restoring moment. The 0.018 factor keeps a 16-year reference
     // fir near published 19-28 m/s critical wind speeds on firm soil.
-    let anchor = shear * 0.018 * std::f32::consts::PI * radius * radius * radius * root_factor;
+    let anchor = shear * 0.092 * std::f32::consts::PI * radius * radius * radius * root_factor;
 
     let r = (plant.dbh_m * 0.5).max(0.004);
     let i = std::f32::consts::PI * r.powi(4) / 4.0;

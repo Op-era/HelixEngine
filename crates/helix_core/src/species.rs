@@ -208,8 +208,9 @@ pub fn cotton() -> SpeciesBiology {
 
 /// Douglas-fir, *Pseudotsuga menziesii*.
 ///
-/// Height-diameter allometry uses Larsen and Hann (1987) equation 3 for
-/// southwest Oregon Douglas-fir:
+/// Height is grown by the daily model and checked against King (1966)
+/// site-index 110. Larsen and Hann (1987) remains available as a
+/// height-diameter cross-check:
 /// `Ht_ft = 4.5 + exp(7.12760 - 5.36420 * DOB_in ^ -0.261749)`.
 pub fn douglas_fir() -> SpeciesBiology {
     SpeciesBiology {

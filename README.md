@@ -147,14 +147,14 @@ Phenology advances on growing degree days with a species base temperature. Carbo
 | Species | Biology used |
 | --- | --- |
 | Upland cotton, *Gossypium hirsutum* | Base 15.6 °C. Square, flower, and open boll from University of Georgia Extension DD-60s (Ritchie et al. 2004, CAES C1244), converted by 5/9 |
-| Douglas-fir, *Pseudotsuga menziesii* | Height-diameter from Larsen and Hann 1987: `Ht_ft = 4.5 + exp(7.12760 - 5.36420 * DOB_in^-0.261749)` |
+| Douglas-fir, *Pseudotsuga menziesii* | Height grows over time from thermal time, water, and light. Validated against King 1966 site index 110. Larsen and Hann 1987 is only a diameter cross-check |
 | Switchgrass, *Panicum virgatum* | Warm-season grass, base 10 °C, distichous tillers, high root:shoot |
 
 Anchorage uses root mass and soil shear. Saturated mud is much weaker. Wind drag is `0.5 rho Cd A v^2` and produces a turning moment at the base. If the moment exceeds anchorage the plant topples; if stem stress exceeds the green-wood bending strength the stem snaps. Snow adds mass on the canopy.
 
 Growth uses a daily step. `fast_forward_years` can run many years for level generation and is deterministic for a given seed.
 
-The Cognition repository was read. It is a maze game and does not contain a cotton growth prototype, so none of that structure was reused.
+Op-era/Cognition was searched on every branch, tag, commit, and path, including scripts, scenes, prefabs, and addons, for cotton, boll, plant, grow, growth, seed, germin, crop, GDD, and degree. The repository has only `main`, two commits, and no cotton growth system. Nothing from it was reused.
 
 | Gene | Meaning |
 | --- | --- |
@@ -229,15 +229,16 @@ Plant growth, measured on the development VM:
 | Check | Result |
 | --- | --- |
 | Cotton first square / flower / open boll at 30 °C | 316.80 / 532.80 / 1195.20 °C-days vs targets 305.56 / 522.22 / 1194.44 from UGA C1244 DD-60s 550 / 940 / 2150 |
-| Douglas-fir height vs Larsen and Hann 1987 | 2.850 m at DBH 0.0223 m, equation 2.850 m, relative error 0 |
+| Douglas-fir height vs King 1966 site index 110 | age 10: 8.054 m vs 8.169 m (1.4%); age 20: 13.998 m vs 16.429 m (14.8%); age 30: 18.500 m vs 23.287 m (20.6%); tolerance 35% |
+| Larsen and Hann 1987 cross-check only | age 10/20/30 relative departure 15.6% / 15.4% / 16.9%; height is not computed from that equation |
 | Soft moist vs hard dry cotton roots after 40 days | 0.408 m vs 0.194 m |
-| Firm soil vs saturated mud, 22 m/s | firm stands, mud topples; critical winds 25.98 m/s and 9.84 m/s |
-| Reference fir toppling wind | 25.98 m/s. Nicoll, Gardiner, Peace 2005: 24–28 m/s; ForestGALES examples 19–23 m/s |
+| Firm soil vs saturated mud, 22 m/s | firm stands, mud topples; critical winds 26.01 m/s and 10.10 m/s |
+| Reference fir toppling wind | 32.54 m/s. Nicoll, Gardiner, Peace 2005: 24–28 m/s; ForestGALES examples 19–23 m/s |
 | Dry or cold seed | stays a seed |
 | Same seed, two runs | identical height, root depth, GDD, nodes, leaf area, shoot mass |
-| 8 plants, 20 years | 2.24 s, budget 6.0 s |
+| 8 plants, 20 years | 2.36 s, budget 6.0 s |
 
-Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Fir allometry: Larsen and Hann, Oregon State University Forest Research Laboratory Research Paper 49, 1987. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
+Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 
 ## Windows
 
