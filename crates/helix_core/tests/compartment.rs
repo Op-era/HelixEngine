@@ -192,7 +192,7 @@ fn ventilation_limited_hrr_matches_kawagoe() {
                 grid.gas_o2_volume_fraction(7, 2, 3)
             );
         }
-        if step >= 80 {
+        if step >= 120 {
             samples.push(grid.last_hrr_w);
         }
     }

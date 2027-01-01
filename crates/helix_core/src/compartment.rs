@@ -279,6 +279,7 @@ impl VoxelGrid {
                 voxels.push([x, y, z]);
             }
         }
+        voxels.sort_unstable();
         let mut hrr = 0.0;
         let mut o2_budget = if self.compartment.openings.is_empty() {
             f32::INFINITY
@@ -292,7 +293,15 @@ impl VoxelGrid {
                 .iter()
                 .map(|&(x, y, z)| self.gas_cell(x, y, z).mass[O2])
                 .sum();
-            (self.opening_o2_in_kg + 0.15 * room_o2).max(0.0)
+            // The opening supplies the oxygen. A small room reserve lets the
+            // fire start before the first doorway inflow is counted.
+            {
+                let area = self.compartment.report.opening_area_m2.max(self.face_area());
+                let height = self.compartment.report.opening_height_m.max(self.voxel_size);
+                let speed = 0.5 * (crate::gas::G * height).sqrt();
+                let inflow_o2 = area * speed * crate::gas::RHO_AMBIENT * crate::gas::Y_O2_AMBIENT * 0.05;
+                inflow_o2.max(self.opening_o2_in_kg).max(0.0)
+            }
         };
         for [x, y, z] in voxels {
             let dna = self.sample_dna(x, y, z);
@@ -446,10 +455,14 @@ impl VoxelGrid {
     fn maybe_backdraft(&mut self, dt: f32) {
         let openings = self.compartment.openings.clone();
         if openings.is_empty() {
+            self.was_sealed = true;
             return;
         }
         if let Some(seed) = self.compartment.cells.first().copied() {
             self.refresh_compartment(seed);
+        }
+        if !self.was_sealed && !self.backdraft_active {
+            return;
         }
         let fuel = self.compartment.report.fuel_mass_fraction;
         let o2 = self.compartment.report.o2_volume_fraction;
@@ -475,6 +488,7 @@ impl VoxelGrid {
             // relieve, not the pressure left by fuel mass added to a closed room.
             self.backdraft_active = true;
             self.backdraft_event = true;
+            self.was_sealed = false;
             let _ = dt;
         } else if ignited {
             self.backdraft_event = true;

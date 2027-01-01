@@ -180,6 +180,7 @@ pub struct VoxelGrid {
     /// True after an open room has vented below 500 Pa, so the stored
     /// overpressure of the previously sealed room is not counted as the backdraft peak.
     pub backdraft_vented: bool,
+    pub was_sealed: bool,
     pub slopover_area_m2: f32,
     /// Oxygen drawn in through openings on the last gas step, kg.
     pub opening_o2_in_kg: f32,
@@ -244,6 +245,7 @@ impl VoxelGrid {
             backdraft_flame_m: 0.0,
             backdraft_active: false,
             backdraft_vented: false,
+            was_sealed: true,
             slopover_area_m2: 0.0,
             opening_o2_in_kg: 0.0,
             burning_voxels: HashSet::new(),
