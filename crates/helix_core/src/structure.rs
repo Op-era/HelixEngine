@@ -183,10 +183,15 @@ impl VoxelGrid {
             report.supported_voxels = lattice.dist.iter().filter(|d| **d >= 0).count();
             lattice.solve_stress(self);
             let mut broke = 0usize;
-            for bond in &lattice.bonds {
-                if bond.capacity <= 1.0 || bond.stress > bond.capacity {
-                    let a = lattice.coords[bond.a];
-                    let b = lattice.coords[bond.b];
+            let snapshot: Vec<(usize, usize, f32, f32, usize)> = lattice
+                .bonds
+                .iter()
+                .map(|bond| (bond.a, bond.b, bond.stress, bond.capacity, bond.axis))
+                .collect();
+            for (ia, ib, stress, capacity, axis) in snapshot {
+                let a = lattice.coords[ia];
+                let b = lattice.coords[ib];
+                if self.bond_should_break(a, b, stress, capacity, axis) {
                     self.broken_bonds.insert(BondKey::new(a, b));
                     broke += 1;
                 }
@@ -219,6 +224,86 @@ impl VoxelGrid {
         }
         report.elapsed_ms = start.elapsed().as_secs_f32() * 1000.0;
         report
+    }
+
+    fn bond_should_break(
+        &mut self,
+        a: [i32; 3],
+        b: [i32; 3],
+        stress: f32,
+        capacity: f32,
+        axis: usize,
+    ) -> bool {
+        let dna = self.sample_dna(a[0], a[1], a[2]);
+        let mech = crate::failure::mechanics_at(dna.material, dna.temperature);
+        let youngs = crate::material::material(dna.material)
+            .map(|m| m.youngs_modulus)
+            .unwrap_or(1.0e9);
+        match mech.kind {
+            crate::failure::FailureKind::Ductile => {
+                let key = BondKey::new(a, b);
+                let mut state = self.bond_plastic.get(&key).copied().unwrap_or_default();
+                let before = state.dissipated_j;
+                let torn = crate::failure::advance_ductile_bond(
+                    &mut state,
+                    &mech,
+                    youngs,
+                    stress,
+                    self.voxel_volume(),
+                );
+                self.plastic_dissipation_j += (state.dissipated_j - before).max(0.0);
+                if state.plastic_strain > 0.0 {
+                    let tip = self
+                        .loads
+                        .first()
+                        .map(|load| [load.x, load.y, load.z])
+                        .unwrap_or(if self.is_support(a[0], a[1], a[2]) { b } else { a });
+                    let sag = state.plastic_rotation * self.voxel_size;
+                    let offset = self.voxel_offset.entry((tip[0], tip[1], tip[2])).or_insert([0.0; 3]);
+                    offset[1] = offset[1].min(-sag);
+                }
+                self.bond_plastic.insert(key, state);
+                torn || capacity <= 1.0
+            }
+            crate::failure::FailureKind::Brittle => {
+                let compression = axis == 1 && b[1] > a[1] && self.is_support(a[0], a[1], a[2]);
+                let limit = if compression {
+                    mech.compression_pa
+                } else {
+                    mech.tension_pa
+                };
+                if stress > limit || capacity <= 1.0 {
+                    // Brittle fracture splits the free voxel off its other bonds.
+                    let free = if self.is_support(a[0], a[1], a[2]) { b } else { a };
+                    for (dx, dy, dz) in [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
+                        let n = [free[0] + dx, free[1] + dy, free[2] + dz];
+                        if self.get_material(n[0], n[1], n[2]) != MaterialId::EMPTY {
+                            self.broken_bonds.insert(BondKey::new(free, n));
+                        }
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            crate::failure::FailureKind::Wood => stress > capacity || capacity <= 1.0,
+            crate::failure::FailureKind::Soft => {
+                let offset = self.voxel_offset.entry((b[0], b[1], b[2])).or_insert([0.0; 3]);
+                offset[1] -= 0.0002 * (stress / mech.yield_pa.max(1.0)).min(2.0);
+                stress > mech.ultimate_pa * 2.0
+            }
+        }
+    }
+
+    pub fn tip_sag_m(&self, x: i32, y: i32, z: i32) -> f32 {
+        -self.voxel_offset.get(&(x, y, z)).map(|o| o[1]).unwrap_or(0.0)
+    }
+
+    pub fn max_plastic_strain(&self) -> f32 {
+        self.bond_plastic
+            .values()
+            .map(|s| s.plastic_strain)
+            .fold(0.0, f32::max)
     }
 
     /// Smallest downward tip load that overstresses the cantilever, found by
@@ -526,7 +611,27 @@ impl Lattice {
                     self.char_depth[j],
                     self.voxel_size,
                 );
-                let capacity = ca.min(cb);
+                let mut capacity = ca.min(cb);
+                // Wood bending uses the modulus of rupture, not the along-grain
+                // compression strength. Horizontal bonds carry that bending stress.
+                if axis != 1 {
+                    if let Some(profile) = crate::catalog::profile(self.dna[i].material) {
+                        if profile.modulus_of_rupture_pa > 0.0
+                            && crate::char::is_charring_wood(self.dna[i].material)
+                        {
+                            let scale = if ca > 1.0 {
+                                let cold = crate::material::material(self.dna[i].material)
+                                    .map(|m| m.bond_along_grain)
+                                    .unwrap_or(1.0)
+                                    .max(1.0);
+                                (ca / cold).clamp(0.0, 1.5)
+                            } else {
+                                0.0
+                            };
+                            capacity = profile.modulus_of_rupture_pa * scale;
+                        }
+                    }
+                }
                 if capacity <= 1.0 {
                     continue;
                 }

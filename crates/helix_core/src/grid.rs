@@ -136,6 +136,12 @@ pub struct VoxelGrid {
     pub fracture_enabled: bool,
     /// Gravity load used by the approximate stress pass.
     pub gravity_enabled: bool,
+    /// Permanent plastic state of each bond.
+    pub bond_plastic: HashMap<crate::structure::BondKey, crate::failure::BondPlastic>,
+    /// Permanent voxel rest offsets from plastic sag, metres.
+    pub voxel_offset: HashMap<(i32, i32, i32), [f32; 3]>,
+    /// Dissipated plastic work, joules.
+    pub plastic_dissipation_j: f32,
 }
 
 impl Default for VoxelGrid {
@@ -171,6 +177,9 @@ impl VoxelGrid {
             next_debris_id: 1,
             fracture_enabled: false,
             gravity_enabled: true,
+            bond_plastic: HashMap::new(),
+            voxel_offset: HashMap::new(),
+            plastic_dissipation_j: 0.0,
         }
     }
 

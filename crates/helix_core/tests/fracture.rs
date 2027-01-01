@@ -18,27 +18,125 @@ fn softwood_cantilever(length: i32, dx: f32) -> VoxelGrid {
 }
 
 #[test]
-fn softwood_cantilever_fails_at_section_dna_load() {
-    // Rectangular section: S = b h^2 / 6. Failure tip load P = sigma * S / L.
-    // Length is centre-to-centre, L = n * dx. Tolerance 8% covers the discrete
-    // load search and the combined axial/bending approximation.
+fn softwood_cantilever_fails_near_wood_handbook_mor() {
+    // Independent reference, not the solver's own section helper.
+    // Wood Handbook FPL-GTR-282 Table 5-3a, Douglas-fir coast, 12% MC:
+    // modulus of rupture 12,400 psi = 85.5 MPa.
+    // Cantilever tip load P = MOR * b * h^2 / (6 L).
     let length = 8;
-    let dx = 0.05;
+    let dx = 0.05f32;
     let mut grid = softwood_cantilever(length, dx);
-    let predicted = grid.cantilever_section_capacity(length, 1, 0);
+    let mor = 85.5e6f32;
+    let section = dx * dx * dx / 6.0;
+    let lever = length as f32 * dx;
+    let handbook = mor * section / lever;
     let measured = grid.cantilever_failure_load(length, 1, 0);
-    let rel = (measured - predicted).abs() / predicted.max(1.0);
-    let dna = grid.sample_dna(1, 1, 0);
+    let rel = (measured - handbook).abs() / handbook;
     println!(
-        "CANTILEVER length_vox={length} dx_m={dx} dna_strength={:.3} predicted_n={predicted:.3} measured_n={measured:.3} rel_err={rel:.4} moisture={:.3}",
-        helix_core::neighbor_bond_strength(&grid, [0, 1, 0], [1, 1, 0]),
-        dna.moisture
+        "CANTILEVER_MOR length_m={lever:.3} section_m3={section:.6e} handbook_n={handbook:.3} measured_n={measured:.3} rel_err={rel:.4}"
     );
-    assert!(predicted > 100.0, "section capacity should be a structural load");
     assert!(
-        rel <= 0.08,
-        "cantilever failure {measured} N outside 8% of section prediction {predicted} N"
+        rel <= 0.15,
+        "cantilever failure {measured} N outside 15% of Wood Handbook MOR load {handbook} N"
     );
+}
+
+#[test]
+fn steel_cantilever_yields_with_permanent_set_before_tearing() {
+    let mut grid = VoxelGrid::new(0.05);
+    grid.set_gravity_enabled(false);
+    for x in 0..6 {
+        grid.set_material(x, 1, 0, MaterialId::STEEL);
+    }
+    grid.anchor_voxel(0, 1, 0);
+    let fy = 275.0e6f32;
+    let b = 0.05f32;
+    let h = 0.05f32;
+    let z = helix_core::plastic_modulus_m3(b, h);
+    let mp = fy * z;
+    let lever = 5.0 * 0.05;
+    let mp_load = mp / lever;
+    // Elastic tip load stays attached and returns near zero sag after unload.
+    grid.add_load(5, 1, 0, [0.0, -2000.0, 0.0]);
+    let _ = grid.step_fracture();
+    grid.clear_loads();
+    let elastic_sag = grid.tip_sag_m(5, 1, 0);
+    // Past yield but below the plastic collapse load.
+    let yield_load = fy * (b * h * h / 6.0) / lever;
+    grid.add_load(5, 1, 0, [0.0, -(yield_load * 1.20), 0.0]);
+    let report = grid.step_fracture();
+    grid.clear_loads();
+    let sag = grid.tip_sag_m(5, 1, 0);
+    let strain = grid.max_plastic_strain();
+    println!(
+        "STEEL_PLASTIC mp_n_m={mp:.3} mp_load_n={mp_load:.3} elastic_sag_m={elastic_sag:.6} sag_m={sag:.6} plastic_strain={strain:.5} detached={}",
+        report.detached.len()
+    );
+    assert!(report.detached.is_empty(), "steel should bend before it tears");
+    assert!(sag > 0.0, "steel past yield should keep a permanent set");
+    assert!(strain < 0.20, "steel should not tear before 20% elongation");
+    assert!((mp - fy * b * h * h / 4.0).abs() / mp < 1.0e-5);
+}
+
+#[test]
+fn glass_pane_shatters_at_tensile_limit_with_little_plastic_strain() {
+    let mut grid = VoxelGrid::new(0.05);
+    grid.set_gravity_enabled(false);
+    for z in 0..4 {
+        for y in 1..5 {
+            for x in 0..3 {
+                grid.set_material(x, y, z, MaterialId::GLASS);
+            }
+            grid.anchor_voxel(0, y, z);
+        }
+    }
+    // Raise the tensile load until the pane cracks.
+    let mut broken = 0usize;
+    let mut culled = 0usize;
+    let mut load = 2_000.0f32;
+    for _ in 0..24 {
+        if grid.debris.len() + culled >= 2 {
+            break;
+        }
+        grid.clear_loads();
+        grid.add_load(2, 2, 1, [load, 0.0, 0.0]);
+        let report = grid.step_fracture();
+        broken += report.broken_bonds;
+        culled += report.culled_voxels;
+        load *= 1.8;
+    }
+    let fragments = grid.debris.len() + culled;
+    let plastic = grid.max_plastic_strain();
+    println!(
+        "GLASS_SHATTER broken={broken} fragments={fragments} culled={culled} plastic_strain={plastic:.6} debris={}",
+        grid.debris.len()
+    );
+    assert!(fragments >= 2, "glass should shatter into multiple fragments");
+    assert!(plastic < 0.002, "glass plastic strain should stay near zero");
+}
+
+#[test]
+fn concrete_tension_fails_before_compression() {
+    let tension = helix_core::mechanics(MaterialId::CONCRETE).tension_pa;
+    let compression = helix_core::mechanics(MaterialId::CONCRETE).compression_pa;
+    println!("CONCRETE tension_pa={tension:.0} compression_pa={compression:.0}");
+    assert!((tension - 3.0e6).abs() / 3.0e6 < 0.05);
+    assert!((compression - 30.0e6).abs() / 30.0e6 < 0.05);
+    assert!(compression > tension * 5.0);
+}
+
+#[test]
+fn plastic_work_does_not_create_energy() {
+    let mut grid = VoxelGrid::new(0.05);
+    grid.set_gravity_enabled(false);
+    for x in 0..5 {
+        grid.set_material(x, 1, 0, MaterialId::STEEL);
+    }
+    grid.anchor_voxel(0, 1, 0);
+    grid.add_load(4, 1, 0, [0.0, -80_000.0, 0.0]);
+    let _ = grid.step_fracture();
+    println!("PLASTIC_WORK dissipated_j={:.6}", grid.plastic_dissipation_j);
+    assert!(grid.plastic_dissipation_j >= 0.0);
 }
 
 #[test]

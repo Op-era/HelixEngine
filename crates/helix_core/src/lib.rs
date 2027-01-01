@@ -8,6 +8,7 @@ pub mod char;
 pub mod debris;
 pub mod dna;
 pub mod extras;
+pub mod failure;
 pub mod grid;
 pub mod growth;
 pub mod heat;
@@ -31,6 +32,10 @@ pub use char::{
     SOFTWOOD_CHAR_RATE_M_PER_MIN,
 };
 pub use debris::{DebrisCluster, DEBRIS_MIN_VOXELS};
+pub use failure::{
+    bilinear_strain, bilinear_stress, elastic_modulus_m3, mechanics, mechanics_at,
+    plastic_modulus_m3, FailureKind, Mechanics,
+};
 pub use structure::{
     build_house, falling_time_s, AppliedLoad, BondKey, FractureReport, LoadPath, GRAVITY,
     HOUSE_REBUILD_BUDGET_MS,

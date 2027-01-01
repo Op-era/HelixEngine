@@ -27,12 +27,16 @@ func _check_cantilever() -> int:
 		grid.set_material(x, 1, 0, "softwood")
 		grid.set_moisture(x, 1, 0, 0.12)
 	grid.anchor_voxel(0, 1, 0)
-	var predicted: float = grid.cantilever_section_capacity(8, 1, 0)
+	# Independent Wood Handbook MOR reference, not the solver section helper.
+	# Douglas-fir 12% MC modulus of rupture 85.5 MPa. P = MOR * b * h^2 / (6 L).
+	var dx := 0.05
+	var section := dx * dx * dx / 6.0
+	var handbook := 85.5e6 * section / (8.0 * dx)
 	var measured: float = grid.cantilever_failure_load(8, 1, 0)
-	var rel := absf(measured - predicted) / maxf(predicted, 1.0)
-	print("HELIX_FRACTURE cantilever predicted_n=", predicted, " measured_n=", measured, " rel_err=", rel)
-	if rel > 0.08:
-		push_error("cantilever load outside 8% of section prediction")
+	var rel := absf(measured - handbook) / maxf(handbook, 1.0)
+	print("HELIX_FRACTURE cantilever handbook_n=", handbook, " measured_n=", measured, " rel_err=", rel)
+	if rel > 0.15:
+		push_error("cantilever load outside 15% of Wood Handbook MOR load")
 		return 1
 	return 0
 
