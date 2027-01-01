@@ -77,6 +77,9 @@ impl HelixVoxelGrid {
         );
         dict.set("char_fraction", dna.char_fraction);
         dict.set("burning", dna.burning);
+        dict.set("phase", dna.phase.name());
+        dict.set("liquid_frac", dna.liquid_frac);
+        dict.set("vapor_frac", dna.vapor_frac);
         dict
     }
 

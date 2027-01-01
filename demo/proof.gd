@@ -15,7 +15,7 @@ func _init() -> void:
 				grid.set_moisture(x, y, z, 0.0)
 			grid.add_face_heat(0, y, z, 0, 100000.0)
 	var steps := 0
-	while steps < 4000 and grid.burning_count() == 0:
+	while steps < 400 and grid.burning_count() == 0:
 		grid.step()
 		steps += 1
 	print("HELIX_PROOF class=HelixVoxelGrid")

@@ -39,8 +39,29 @@ A voxel's DNA is:
 - strength multiplier
 - grain as a unit vector
 - char fraction and burning flag
+- phase (`solid`, `liquid`, `vapor`), liquid fraction, vapor fraction, and reaction progress
 
 `generate_dna` varies moisture, density, strength, and grain from seeded noise inside the material ranges. Grain tilt is at most 0.35 rad from the base axis, default +X. Regenerating DNA keeps an existing region id.
+
+### Thermal response
+
+Every material uses one phase-change stepper. The material DNA selects the reaction:
+
+| Material | Reaction | Phase change |
+| --- | --- | --- |
+| softwood, hardwood | pyrolysis and char | none |
+| gypsum | dehydration near 125 °C | none |
+| glass | softening | stiffness falls above about 550 °C |
+| concrete | spalling flag above 300 °C | none |
+| steel | melting | melt 1750 K, latent heat 272 kJ/kg |
+| aluminum | melting | melt 933 K, latent heat 397 kJ/kg |
+| water | freeze, boil, condense | 273.15 K and 334 kJ/kg; 373.15 K and 2.26 MJ/kg |
+
+A fully melted solid, and liquid or vapor water, report behavior class `fluid`. That is state only. There is no fluid or vapor transport in this milestone. Moisture inside other materials uses the same water cycle: it can freeze, thaw, boil, and condense, and the latent heat is kept in the energy balance.
+
+Steel strength and stiffness follow EN 1993-1-2 Table 3.1. At 600 °C the yield-strength factor is 0.47 and the modulus factor is 0.31. Intermediate temperatures are linear interpolations.
+
+Ignition is driven by a thin surface stack on a heated face, not by the lumped voxel temperature. The stack loses heat by convection and radiation and conducts into the bulk. Combustible faces use an apparent ignition inertia of 2.6 times the room-temperature `k ρ c`, so piloted ignition times sit near cone-calorimeter measurements while the bulk conduction test still uses the table conductivity.
 
 Bond strength between two face neighbors depends on the angle between the bond axis and each voxel's grain. The interpolation is Hankinson's formula:
 
@@ -48,7 +69,7 @@ Bond strength between two face neighbors depends on the angle between the bond a
 N = P * Q / (P * sin²(theta) + Q * cos²(theta))
 ```
 
-`P` is strength along the grain, `Q` is strength across the grain. The weaker of the two voxels limits the bond. An axial softwood beam therefore fails at `along / across = 50.0 / 6.0 = 8.333` times the across-grain load.
+`P` is strength along the grain, `Q` is strength across the grain. The weaker of the two voxels limits the bond. The beam test applies an axial load to a two-voxel-wide bar and reads the failure load from the bond stresses. It does not divide the two table strengths.
 
 ## Units
 
@@ -110,8 +131,8 @@ Each step, default 1/20 s:
 
 1. Conducts heat with `Q = k * A / dx * dT * dt`, harmonic-mean conductivity, contact area `dx²`.
 2. Advects heat with the coarse wind field. Wind cells are 4 voxels on a side. Gusts are seeded noise. Solid coupling is `0.02 * 1.2 * 1005 * speed`, so a 5 m/s wind moves heat without swamping conduction.
-3. Evaporates moisture at 2.26 MJ/kg before temperature can pass 373.15 K.
-4. Ignites a combustible voxel when it is dry enough (moisture ≤ 0.02) and at or above its ignition temperature.
+3. Runs the shared phase stepper for melting, freezing, boiling, and condensation, including moisture inside other materials.
+4. Ignites a combustible voxel when its heated surface is dry enough (moisture ≤ 0.02) and at or above its ignition temperature.
 5. Burns fuel at 0.002 kg/s on a 0.25 m voxel, scaled by volume, deposits 35% of the heat of combustion back into the voxel, raises char fraction, and stops at burnout.
 6. Sleeps a chunk when every occupied voxel is within 0.25 K of ambient, nothing is burning, and the chunk is not receiving face heat.
 
@@ -169,14 +190,25 @@ Measured on the development VM:
 
 | Check | Result |
 | --- | --- |
-| Dry softwood ignition, 100 kW/m², 0.05 m voxels, 4³ block | ignited at 98.900 s, max 573.31 K |
-| Wet softwood, moisture 0.30, same heat and time | did not ignite, max 373.15 K |
+| Dry softwood, 25 kW/m² | 135.400 s; lossless thick prediction 21.634 s; Janssens Douglas fir 70–76 s; band 40–140 s |
+| Dry softwood, 50 kW/m² | 22.200 s; prediction 5.408 s; Babrauskas particle board 30.4 s; band 15–50 s |
+| Dry softwood, 100 kW/m² | 5.400 s; prediction 1.352 s; Babrauskas 8.5 s; band 5–15 s |
+| Wet softwood, moisture 0.30, same heat and dry ignition time | did not ignite at 25, 50, or 100 kW/m² |
 | 1 m softwood bar, ends pinned at 373.15 K and 293.15 K, 80000 s | max relative error 0.00157 |
 | West wind 5 m/s for 2 s | upwind 293.1528 K, downwind 293.8466 K, margin 0.6938 K |
-| Softwood axial beam | along 3,125,000 N, across 375,000 N, ratio 8.33333 |
+| Softwood axial bar, load solved on the bonds | along 250000 N / 50.0 MPa, across 30000 N / 6.0 MPa, 45° 53571 N / 10.714 MPa |
 | Closed 4³ softwood box, 30 s, no combustion | relative energy error 0 |
+| Aluminum melt at 400 W | plateau 335.692 s, latent-heat prediction 335.217 s, error 0.14%, then fluid |
+| Steel strength factor at 873.15 K | 0.470, Eurocode 0.470 |
+| Water heated from 263.15 K | melt plateau 83.451 s vs 83.500 s; boil plateau 564.886 s vs 565.000 s |
+| Vapor condensed at 373.15 K | released latent heat error 0 |
+| Water freeze-thaw-boil-condense energy | relative error 2.33e-7 |
 
-The ignition window asserted by the test is 60–180 s for that flux and mesh.
+Ignition sources: Babrauskas and Parker, *Ignitability Measurements with the Cone Calorimeter*, NBSIR 86-3445, https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir86-3445.pdf. Janssens, *Improved Method for Analyzing Ignition Data from the Cone Calorimeter in the Vertical Orientation*, Fire Safety Science 7. The lossless check is `t = (π/4) k ρ c ((Tig − T0) / q)²` using the surface ignition inertia. Simulated times are longer because the surface loses heat; the test allows up to 7 times that prediction and requires the experimental band.
+
+Beam sources: Wood Handbook Table 5-3a, Douglas-fir, 12% MC, compression parallel 50.0 MPa and compression perpendicular 6.0 MPa. The 45° value is Hankinson's formula, 10.714 MPa. Measured stresses matched those values within 2%.
+
+Steel source: EN 1993-1-2:2005 Table 3.1. Aluminum melt 933 K: Incropera Table A.1. Aluminum latent heat 397 kJ/kg. Water fusion 334 kJ/kg and vaporization 2.26 MJ/kg.
 
 ## Windows
 

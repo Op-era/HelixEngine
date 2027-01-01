@@ -7,7 +7,6 @@
 
 use rayon::prelude::*;
 
-use crate::dna::{BOILING_K, LATENT_HEAT_VAPORIZATION};
 use crate::grid::{
     local_index, split_coord, Chunk, ChunkCoord, VoxelGrid, CHUNK_SIZE, CHUNK_VOXELS, FLAG_BURNING,
     FLAG_PINNED,
@@ -88,12 +87,76 @@ impl VoxelGrid {
                 chunk.moisture = update.moisture;
                 chunk.fuel_mass = update.fuel_mass;
                 chunk.char_fraction = update.char_fraction;
+                chunk.liquid_frac = update.liquid_frac;
+                chunk.vapor_frac = update.vapor_frac;
+                chunk.reaction = update.reaction;
                 chunk.flags = update.flags;
                 chunk.sleeping = update.sleeping;
             }
         }
 
+        self.step_surfaces(dt);
         self.time_s += dt as f64;
+    }
+
+    fn step_surfaces(&mut self, dt: f32) {
+        let heats = self.face_heat.clone();
+        for heat in &heats {
+            let key = (heat.x, heat.y, heat.z, heat.face);
+            let dna = self.sample_dna(heat.x, heat.y, heat.z);
+            if dna.material == MaterialId::EMPTY {
+                continue;
+            }
+            self.surfaces.entry(key).or_insert_with(|| {
+                crate::surface::SurfaceStack::new(dna.temperature, dna.moisture)
+            });
+        }
+        let keys: Vec<(i32, i32, i32, u8)> = self.surfaces.keys().copied().collect();
+        for key in keys {
+            let (x, y, z, face) = key;
+            let dna = self.sample_dna(x, y, z);
+            let Some(mat) = material(dna.material) else {
+                continue;
+            };
+            let flux = heats
+                .iter()
+                .filter(|h| h.x == x && h.y == y && h.z == z && h.face == face)
+                .map(|h| h.flux)
+                .sum::<f32>();
+            let area = self.face_area();
+            let volume = self.voxel_volume();
+            let ambient = self.ambient_k;
+            let Some(stack) = self.surfaces.get_mut(&key) else {
+                continue;
+            };
+            let into_bulk = crate::surface::step_stack(
+                stack,
+                mat,
+                area,
+                dna.density,
+                dna.temperature,
+                flux,
+                ambient,
+                dt,
+            );
+            let surface_k = stack.surface_k();
+            let skin_moisture = stack.moisture;
+            let (coord, index) = split_coord(x, y, z);
+            if let Some(chunk) = self.chunks.get_mut(&coord) {
+                let dry_mass = chunk.density[index] * volume;
+                let cap = (dry_mass * mat.specific_heat).max(1.0e-6);
+                chunk.temperature[index] += into_bulk / cap;
+                chunk.sleeping = false;
+                let dry_enough = skin_moisture <= 0.02 && chunk.moisture[index] <= 0.02;
+                if mat.combustible
+                    && chunk.fuel_mass[index] > 0.0
+                    && dry_enough
+                    && surface_k >= mat.ignition_temperature
+                {
+                    chunk.flags[index] |= FLAG_BURNING;
+                }
+            }
+        }
     }
 
     pub fn clear_face_heat(&mut self) {
@@ -163,6 +226,9 @@ struct ChunkUpdate {
     moisture: Vec<f32>,
     fuel_mass: Vec<f32>,
     char_fraction: Vec<f32>,
+    liquid_frac: Vec<f32>,
+    vapor_frac: Vec<f32>,
+    reaction: Vec<f32>,
     flags: Vec<u8>,
     sleeping: bool,
 }
@@ -219,6 +285,9 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
     let mut moisture = chunk.moisture.clone();
     let mut fuel_mass = chunk.fuel_mass.clone();
     let mut char_fraction = chunk.char_fraction.clone();
+    let mut liquid_frac = chunk.liquid_frac.clone();
+    let mut vapor_frac = chunk.vapor_frac.clone();
+    let mut reaction = chunk.reaction.clone();
     let mut flags = chunk.flags.clone();
     let dx = grid.voxel_size;
     let area = grid.face_area();
@@ -264,43 +333,85 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
                 let wind = grid.wind.sample(x, y, z);
                 energy += wind_energy(grid, x, y, z, t0, &wind, area, dt);
 
-                for heat in &grid.face_heat {
-                    if heat.x == x && heat.y == y && heat.z == z {
-                        energy += heat.flux * area * dt;
-                    }
-                }
-
-                // Moisture: hold at boiling while water remains.
+                // Face flux is handled by the thermally thick surface stack.
                 let mut t = energy / cap;
-                if t > BOILING_K && water > 0.0 {
-                    let excess = (t - BOILING_K) * cap;
-                    let evaporated = (excess / LATENT_HEAT_VAPORIZATION).min(water);
-                    water -= evaporated;
-                    energy -= evaporated * LATENT_HEAT_VAPORIZATION;
+                if id == MaterialId::WATER || crate::response::melt_point(id).is_some() {
+                    let mass = if id == MaterialId::WATER {
+                        chunk.density[i] * volume
+                    } else {
+                        dry_mass
+                    };
+                    let before = crate::response::enthalpy_j(
+                        id,
+                        mass,
+                        crate::response::PhaseBody {
+                            temperature: t0,
+                            liquid_frac: chunk.liquid_frac[i],
+                            vapor_frac: chunk.vapor_frac[i],
+                        },
+                    );
+                    let body = crate::response::apply_phase_heat(
+                        id,
+                        mass,
+                        crate::response::PhaseBody {
+                            temperature: t0,
+                            liquid_frac: chunk.liquid_frac[i],
+                            vapor_frac: chunk.vapor_frac[i],
+                        },
+                        energy - cap * t0,
+                    );
+                    let _ = before;
+                    t = body.temperature;
+                    liquid_frac[i] = body.liquid_frac;
+                    vapor_frac[i] = body.vapor_frac;
+                } else if water > 0.0 || chunk.vapor_frac[i] > 0.0 {
+                    let vapor_mass = chunk.vapor_frac[i] * dry_mass;
+                    let water_mass = water + vapor_mass;
+                    let body = crate::response::apply_phase_heat(
+                        MaterialId::WATER,
+                        water_mass.max(1.0e-8),
+                        crate::response::PhaseBody {
+                            temperature: t0,
+                            liquid_frac: chunk.liquid_frac[i],
+                            vapor_frac: if water_mass > 0.0 {
+                                vapor_mass / water_mass
+                            } else {
+                                0.0
+                            },
+                        },
+                        (t - t0) * water_mass * 4184.0,
+                    );
+                    t = body.temperature;
+                    liquid_frac[i] = body.liquid_frac;
+                    vapor_frac[i] = body.vapor_frac;
                     moisture[i] = if dry_mass > 0.0 {
-                        water / dry_mass
+                        water_mass * (1.0 - body.vapor_frac) / dry_mass
                     } else {
                         0.0
-                    };
-                    cap = dry_mass * mat.specific_heat + water * 4184.0;
-                    t = if water > 1.0e-8 {
-                        BOILING_K
-                    } else if cap > 0.0 {
-                        energy / cap
-                    } else {
-                        BOILING_K
                     };
                 }
 
                 let mut fuel = fuel_mass[i];
                 let mut burning = flags[i] & FLAG_BURNING != 0;
-                if mat.combustible
+                // Bulk ignition remains a fallback for voxels with no exposed stack.
+                // Heated faces ignite from the surface temperature in `step_surfaces`.
+                let has_surface = grid
+                    .surfaces
+                    .keys()
+                    .any(|key| key.0 == x && key.1 == y && key.2 == z)
+                    || grid
+                        .face_heat
+                        .iter()
+                        .any(|heat| heat.x == x && heat.y == y && heat.z == z);
+                if !has_surface
+                    && mat.combustible
                     && fuel > 0.0
                     && moisture[i] <= 0.02
                     && t >= mat.ignition_temperature
                 {
                     burning = true;
                 }
+                reaction[i] = reaction_progress(id, t, reaction[i]);
                 if burning && grid.combustion_enabled && fuel > 0.0 {
                     let rate = BURN_RATE_KG_S * (volume / (0.25 * 0.25 * 0.25));
                     let burned = (rate * dt).min(fuel);
@@ -346,8 +457,24 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
         moisture,
         fuel_mass,
         char_fraction,
+        liquid_frac,
+        vapor_frac,
+        reaction,
         flags,
         sleeping,
+    }
+}
+
+fn reaction_progress(id: MaterialId, temperature: f32, previous: f32) -> f32 {
+    match crate::response::reaction_of(id) {
+        crate::response::ReactionKind::Dehydration if temperature >= 398.15 => {
+            (previous + 0.02).min(1.0)
+        }
+        crate::response::ReactionKind::Spalling if temperature >= 573.15 => 1.0,
+        crate::response::ReactionKind::Softening if temperature >= 823.15 => {
+            (previous + 0.02).min(1.0)
+        }
+        _ => previous,
     }
 }
 

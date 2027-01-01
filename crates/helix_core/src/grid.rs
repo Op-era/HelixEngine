@@ -34,6 +34,9 @@ pub struct Chunk {
     pub grain_y: Vec<f32>,
     pub grain_z: Vec<f32>,
     pub char_fraction: Vec<f32>,
+    pub liquid_frac: Vec<f32>,
+    pub vapor_frac: Vec<f32>,
+    pub reaction: Vec<f32>,
     pub flags: Vec<u8>,
     pub extras: ExtraChannels,
     pub sleeping: bool,
@@ -56,6 +59,9 @@ impl Chunk {
             grain_y: vec![0.0; CHUNK_VOXELS],
             grain_z: vec![0.0; CHUNK_VOXELS],
             char_fraction: vec![0.0; CHUNK_VOXELS],
+            liquid_frac: vec![0.0; CHUNK_VOXELS],
+            vapor_frac: vec![0.0; CHUNK_VOXELS],
+            reaction: vec![0.0; CHUNK_VOXELS],
             flags: vec![0; CHUNK_VOXELS],
             extras: ExtraChannels::new(),
             sleeping: true,
@@ -109,6 +115,7 @@ pub struct VoxelGrid {
     pub chunks: HashMap<ChunkCoord, Chunk>,
     pub wind: WindField,
     pub face_heat: Vec<FaceHeat>,
+    pub surfaces: HashMap<(i32, i32, i32, u8), crate::surface::SurfaceStack>,
     pub time_s: f64,
     /// When false, combustion heat is not released. Used by the energy test.
     pub combustion_enabled: bool,
@@ -136,6 +143,7 @@ impl VoxelGrid {
             chunks: HashMap::new(),
             wind: WindField::default(),
             face_heat: Vec::new(),
+            surfaces: HashMap::new(),
             time_s: 0.0,
             combustion_enabled: true,
             sleep_delta_k: 0.25,
@@ -188,6 +196,9 @@ impl VoxelGrid {
         chunk.grain_y[index] = dna.grain[1];
         chunk.grain_z[index] = dna.grain[2];
         chunk.char_fraction[index] = dna.char_fraction;
+        chunk.liquid_frac[index] = dna.liquid_frac;
+        chunk.vapor_frac[index] = dna.vapor_frac;
+        chunk.reaction[index] = dna.reaction;
         let mut flags = chunk.flags[index] & FLAG_PINNED;
         if dna.burning {
             flags |= FLAG_BURNING;
@@ -213,12 +224,19 @@ impl VoxelGrid {
         if id == MaterialId::EMPTY {
             return VoxelDna::empty();
         }
-        let class = material(id)
-            .map(|m| m.class)
-            .unwrap_or(crate::material::BehaviorClass::Rigid);
+        let body = crate::response::PhaseBody {
+            temperature: chunk.temperature[index],
+            liquid_frac: chunk.liquid_frac[index],
+            vapor_frac: chunk.vapor_frac[index],
+        };
+        let phase = if crate::response::melt_point(id).is_some() {
+            body.phase()
+        } else {
+            crate::response::Phase::Solid
+        };
         VoxelDna {
             material: id,
-            class,
+            class: crate::response::live_class(id, phase),
             region: crate::dna::RegionId(chunk.region[index]),
             temperature: chunk.temperature[index],
             moisture: chunk.moisture[index],
@@ -232,6 +250,10 @@ impl VoxelGrid {
             ],
             char_fraction: chunk.char_fraction[index],
             burning: chunk.flags[index] & FLAG_BURNING != 0,
+            phase,
+            liquid_frac: chunk.liquid_frac[index],
+            vapor_frac: chunk.vapor_frac[index],
+            reaction: chunk.reaction[index],
         }
     }
 
@@ -241,6 +263,15 @@ impl VoxelGrid {
             .get(&coord)
             .map(|c| c.temperature[index])
             .unwrap_or(self.ambient_k)
+    }
+
+    pub fn set_phase_fractions(&mut self, x: i32, y: i32, z: i32, liquid: f32, vapor: f32) {
+        let (coord, index) = split_coord(x, y, z);
+        if let Some(chunk) = self.chunks.get_mut(&coord) {
+            chunk.liquid_frac[index] = liquid;
+            chunk.vapor_frac[index] = vapor;
+            chunk.sleeping = false;
+        }
     }
 
     pub fn set_temperature(&mut self, x: i32, y: i32, z: i32, kelvin: f32) {
@@ -312,6 +343,23 @@ impl VoxelGrid {
     pub fn add_heat(&mut self, x: i32, y: i32, z: i32, joules: f32) {
         let dna = self.sample_dna(x, y, z);
         if dna.material == MaterialId::EMPTY {
+            return;
+        }
+        if dna.material == MaterialId::WATER || crate::response::melt_point(dna.material).is_some()
+        {
+            let mass = dna.density * self.voxel_volume();
+            let body = crate::response::apply_phase_heat(
+                dna.material,
+                mass,
+                crate::response::PhaseBody {
+                    temperature: dna.temperature,
+                    liquid_frac: dna.liquid_frac,
+                    vapor_frac: dna.vapor_frac,
+                },
+                joules,
+            );
+            self.set_temperature(x, y, z, body.temperature);
+            self.set_phase_fractions(x, y, z, body.liquid_frac, body.vapor_frac);
             return;
         }
         let cap = self.heat_capacity(&dna);
@@ -396,22 +444,55 @@ impl VoxelGrid {
         }
     }
 
-    /// Sensible thermal energy plus latent moisture energy, joules.
-    /// Pinned voxels are included so a closed unpinned box is the conservation case.
+    /// Sensible heat plus stored latent heat of fusion and vaporization, joules.
     pub fn thermal_energy(&self) -> f64 {
         let mut energy = 0.0;
+        let volume = self.voxel_volume();
         for chunk in self.chunks.values() {
             for i in 0..CHUNK_VOXELS {
                 let id = MaterialId(chunk.material[i]);
                 let Some(mat) = material(id) else { continue };
-                let dry_mass = chunk.density[i] as f64 * self.voxel_volume() as f64;
-                let water = chunk.moisture[i] as f64 * dry_mass;
-                let cap = dry_mass * mat.specific_heat as f64 + water * 4184.0;
-                energy += cap * chunk.temperature[i] as f64;
-                energy += water * LATENT_PLACEHOLDER;
+                let mass = chunk.density[i] * volume;
+                if id == MaterialId::WATER || crate::response::melt_point(id).is_some() {
+                    energy += crate::response::enthalpy_j(
+                        id,
+                        mass,
+                        crate::response::PhaseBody {
+                            temperature: chunk.temperature[i],
+                            liquid_frac: chunk.liquid_frac[i],
+                            vapor_frac: chunk.vapor_frac[i],
+                        },
+                    ) as f64;
+                } else {
+                    energy += (mass * mat.specific_heat * chunk.temperature[i]) as f64;
+                }
+                let water = chunk.moisture[i] * mass;
+                if water > 0.0 {
+                    energy += crate::response::enthalpy_j(
+                        MaterialId::WATER,
+                        water,
+                        crate::response::PhaseBody {
+                            temperature: chunk.temperature[i],
+                            liquid_frac: chunk.liquid_frac[i],
+                            vapor_frac: chunk.vapor_frac[i],
+                        },
+                    ) as f64;
+                }
+            }
+        }
+        for ((x, y, z, _), stack) in &self.surfaces {
+            let id = self.get_material(*x, *y, *z);
+            if let Some(mat) = material(id) {
+                energy += stack.energy(mat, self.face_area(), self.sample_dna(*x, *y, *z).density);
             }
         }
         energy
+    }
+
+    pub fn surface_temperature(&self, x: i32, y: i32, z: i32, face: u8) -> Option<f32> {
+        self.surfaces
+            .get(&(x, y, z, face))
+            .map(|stack| stack.surface_k())
     }
 
     pub fn burning_count(&self) -> usize {

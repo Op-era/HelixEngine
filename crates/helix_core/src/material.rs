@@ -55,6 +55,10 @@ impl MaterialId {
     pub const GLASS: Self = Self(4);
     pub const SOIL: Self = Self(5);
     pub const STONE: Self = Self(6);
+    pub const STEEL: Self = Self(7);
+    pub const ALUMINUM: Self = Self(8);
+    pub const CONCRETE: Self = Self(9);
+    pub const WATER: Self = Self(10);
 }
 
 /// One row of the static material table.
@@ -232,6 +236,85 @@ pub const MATERIALS: &[Material] = &[
         yield_strength: 4.8e6,
         fracture_strength: 4.8e6,
         damping: 0.02,
+        combustible: false,
+    },
+    Material {
+        id: MaterialId::STEEL,
+        name: "steel",
+        class: BehaviorClass::Rigid,
+        // Incropera, Table A.1, plain carbon steel at 300 K.
+        density: 7854.0,
+        specific_heat: 434.0,
+        conductivity: 60.5,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.0,
+        // Eurocode 3 design yield is grade-dependent. 250 MPa is a common
+        // structural grade and is scaled by the EN 1993-1-2 retention curve.
+        bond_along_grain: 250.0e6,
+        bond_across_grain: 250.0e6,
+        youngs_modulus: 210.0e9,
+        yield_strength: 250.0e6,
+        fracture_strength: 250.0e6,
+        damping: 0.02,
+        combustible: false,
+    },
+    Material {
+        id: MaterialId::ALUMINUM,
+        name: "aluminum",
+        class: BehaviorClass::Rigid,
+        // Incropera, Table A.1, pure aluminum at 300 K. Melting point 933 K.
+        density: 2702.0,
+        specific_heat: 903.0,
+        conductivity: 237.0,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.0,
+        bond_along_grain: 90.0e6,
+        bond_across_grain: 90.0e6,
+        youngs_modulus: 69.0e9,
+        yield_strength: 90.0e6,
+        fracture_strength: 90.0e6,
+        damping: 0.01,
+        combustible: false,
+    },
+    Material {
+        id: MaterialId::CONCRETE,
+        name: "concrete",
+        class: BehaviorClass::Rigid,
+        // Incropera, Table A.3, concrete (stone mix) at 300 K.
+        density: 2300.0,
+        specific_heat: 880.0,
+        conductivity: 1.4,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.08,
+        bond_along_grain: 3.0e6,
+        bond_across_grain: 3.0e6,
+        youngs_modulus: 30.0e9,
+        yield_strength: 3.0e6,
+        fracture_strength: 3.0e6,
+        damping: 0.05,
+        combustible: false,
+    },
+    Material {
+        id: MaterialId::WATER,
+        name: "water",
+        class: BehaviorClass::Fluid,
+        // Liquid water near room temperature. Ice uses the Incropera ice row
+        // inside the phase stepper: 920 kg/m^3 is not used for the liquid fill.
+        density: 998.0,
+        specific_heat: 4184.0,
+        conductivity: 0.60,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.0,
+        bond_along_grain: 0.0,
+        bond_across_grain: 0.0,
+        youngs_modulus: 2.2e9,
+        yield_strength: 0.0,
+        fracture_strength: 0.0,
+        damping: 0.2,
         combustible: false,
     },
 ];

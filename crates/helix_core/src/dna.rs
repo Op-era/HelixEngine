@@ -64,6 +64,13 @@ pub struct VoxelDna {
     /// 0 = virgin fuel, 1 = fully charred / burned out.
     pub char_fraction: f32,
     pub burning: bool,
+    pub phase: crate::response::Phase,
+    /// 0 = solid, 1 = fully melted or thawed.
+    pub liquid_frac: f32,
+    /// 0 = no vapor, 1 = fully vaporized. Used by water and by moisture.
+    pub vapor_frac: f32,
+    /// Reaction progress, 0 to 1: dehydration, spalling, or softening.
+    pub reaction: f32,
 }
 
 impl VoxelDna {
@@ -80,6 +87,10 @@ impl VoxelDna {
             grain: [1.0, 0.0, 0.0],
             char_fraction: 0.0,
             burning: false,
+            phase: crate::response::Phase::Solid,
+            liquid_frac: 0.0,
+            vapor_frac: 0.0,
+            reaction: 0.0,
         }
     }
 }
@@ -165,6 +176,18 @@ pub fn generate_voxel_dna(
         grain,
         char_fraction: 0.0,
         burning: false,
+        phase: initial_phase(id),
+        liquid_frac: if id == MaterialId::WATER { 1.0 } else { 0.0 },
+        vapor_frac: 0.0,
+        reaction: 0.0,
+    }
+}
+
+fn initial_phase(id: MaterialId) -> crate::response::Phase {
+    if id == MaterialId::WATER {
+        crate::response::Phase::Liquid
+    } else {
+        crate::response::Phase::Solid
     }
 }
 
@@ -189,6 +212,10 @@ pub fn nominal_voxel_dna(id: MaterialId, voxel_size: f32) -> VoxelDna {
         grain: [1.0, 0.0, 0.0],
         char_fraction: 0.0,
         burning: false,
+        phase: initial_phase(id),
+        liquid_frac: if id == MaterialId::WATER { 1.0 } else { 0.0 },
+        vapor_frac: 0.0,
+        reaction: 0.0,
     }
 }
 
