@@ -1,11 +1,11 @@
 use godot::prelude::*;
 use helix_core::material::{material_by_name, MaterialId};
-use helix_core::{DnaRanges, RegionId, VoxelGrid};
+use helix_core::{sample_environment, DnaRanges, PlantGenome, RegionId, VoxelGrid, Weather, WeatherKind};
 
 #[derive(GodotClass)]
 #[class(init, base = RefCounted)]
 pub struct HelixVoxelGrid {
-    grid: VoxelGrid,
+    pub(crate) grid: VoxelGrid,
 }
 
 #[godot_api]
@@ -144,5 +144,120 @@ impl HelixVoxelGrid {
     #[func]
     fn set_combustion_enabled(&mut self, enabled: bool) {
         self.grid.combustion_enabled = enabled;
+    }
+
+    #[func]
+    fn set_soil(&mut self, x: i32, y: i32, z: i32, moisture: f32, hardness: f32, kelvin: f32) {
+        self.grid.set_soil(x, y, z, moisture, hardness, kelvin);
+    }
+
+    #[func]
+    fn set_weather(&mut self, kind: GString) -> bool {
+        if let Some(weather) = WeatherKind::from_name(&kind.to_string()) {
+            self.grid.set_weather_kind(Weather::from_kind(weather));
+            true
+        } else {
+            false
+        }
+    }
+
+    #[func]
+    fn set_weather_temperature(&mut self, kelvin: f32) {
+        self.grid.set_weather_temperature(kelvin);
+    }
+
+    #[func]
+    fn plant_seed(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        genome: Gd<crate::plant::HelixPlantGenome>,
+    ) -> i32 {
+        self.plant_seed_genome(x, y, z, genome.bind().genome)
+    }
+
+    #[func]
+    fn step_growth_days(&mut self, days: f32) {
+        self.grid.step_growth_days(days);
+    }
+
+    #[func]
+    fn fast_forward_years(&mut self, years: f32) {
+        self.grid.fast_forward_years(years);
+    }
+
+    #[func]
+    fn plant_count(&self) -> i32 {
+        self.grid.plants.plants.len() as i32
+    }
+
+    #[func]
+    pub(crate) fn plant_state(&self, id: i32) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        let Some(plant) = self.grid.plant_by_id(id as u32) else {
+            dict.set("found", false);
+            return dict;
+        };
+        dict.set("found", true);
+        dict.set("id", plant.id as i32);
+        dict.set("species", plant.genome.species.name());
+        dict.set("stage", plant.stage_name());
+        dict.set("gdd", plant.gdd);
+        dict.set("age_days", plant.age_days);
+        dict.set("height_m", plant.height_m);
+        dict.set("dbh_m", plant.dbh_m);
+        dict.set("root_depth_m", plant.root_depth_m);
+        dict.set("root_spread_m", plant.root_spread_m);
+        dict.set("leaf_area_m2", plant.leaf_area_m2);
+        dict.set("shoot_kg", plant.shoot_kg);
+        dict.set("root_kg", plant.root_kg);
+        dict.set("failure", plant.failure.name());
+        dict.set("sprouted", plant.sprouted());
+        dict.set("voxel_count", plant.voxels.len() as i32);
+        dict
+    }
+
+    #[func]
+    fn sample_plant_environment(&self, x: i32, y: i32, z: i32) -> VarDictionary {
+        let env = sample_environment(&self.grid, &self.grid.plants.weather, x, y, z);
+        let mut dict = VarDictionary::new();
+        dict.set("soil_hardness", env.soil_hardness);
+        dict.set("soil_moisture", env.soil_moisture);
+        dict.set("water_availability", env.water_availability);
+        dict.set("temperature_k", env.temperature_k);
+        dict.set("soil_temperature_k", env.soil_temperature_k);
+        dict.set("saturated", env.saturated);
+        dict.set("mud", env.mud);
+        dict.set("frozen", env.frozen);
+        dict.set("light", env.light);
+        dict.set("precip_mm_day", env.precip_mm_day);
+        dict.set(
+            "wind",
+            Vector3::new(env.wind[0], env.wind[1], env.wind[2]),
+        );
+        dict
+    }
+
+    #[func]
+    fn occupied_bounds(&self) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        if let Some((min, max)) = self.grid.occupied_bounds() {
+            dict.set("min", Vector3i::new(min[0], min[1], min[2]));
+            dict.set("max", Vector3i::new(max[0], max[1], max[2]));
+        }
+        dict
+    }
+}
+
+impl HelixVoxelGrid {
+    pub(crate) fn plant_seed_genome(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        genome: PlantGenome,
+    ) -> i32 {
+        self.grid.plant_seed(x, y, z, genome) as i32
     }
 }

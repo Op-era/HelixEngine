@@ -1,13 +1,14 @@
 extends SceneTree
 
 func _init() -> void:
-	if not ClassDB.class_exists("HelixVoxelGrid") or not ClassDB.class_exists("HelixPlantGenome"):
+	if not ClassDB.class_exists("HelixVoxelGrid") or not ClassDB.class_exists("HelixPlantGenome") or not ClassDB.class_exists("HelixPlant"):
 		push_error("HelixEngine classes are not registered")
 		quit(1)
 		return
 	var failed := 0
 	failed += _check_api()
 	failed += _check_ignition()
+	failed += _check_plants()
 	if failed == 0:
 		print("HELIX_GODOT_TEST ok")
 		quit(0)
@@ -54,4 +55,59 @@ func _check_ignition() -> int:
 	if grid.burning_count() <= 0 or time_s < 5.0 or time_s > 15.0:
 		push_error("godot ignition outside documented window")
 		return 1
+	return 0
+
+func _fill(grid, x0: int, x1: int, moisture: float, hardness: float) -> void:
+	for z in range(0, 7):
+		for x in range(x0, x1 + 1):
+			for y in range(0, 6):
+				grid.set_soil(x, y, z, moisture, hardness, 298.15)
+
+func _check_plants() -> int:
+	var grid = ClassDB.instantiate("HelixVoxelGrid")
+	grid.configure(0.25, 20.0, 5)
+	_fill(grid, 0, 8, 0.18, 0.20)
+	_fill(grid, 12, 20, 0.10, 0.92)
+	grid.set_weather("calm")
+	grid.set_weather_temperature(298.15)
+	var cotton := HelixPlantGenome.new()
+	if not cotton.from_species("cotton"):
+		push_error("cotton preset missing")
+		return 1
+	var fir := HelixPlantGenome.new()
+	fir.from_species("douglas_fir")
+	var grass := HelixPlantGenome.new()
+	grass.from_species("switchgrass")
+	var soft_id: int = grid.plant_seed(3, 5, 3, cotton)
+	var hard_id: int = grid.plant_seed(16, 5, 3, cotton)
+	grid.plant_seed(5, 5, 3, fir)
+	grid.plant_seed(18, 5, 3, grass)
+	grid.step_growth_days(40.0)
+	var soft: Dictionary = grid.plant_state(soft_id)
+	var hard: Dictionary = grid.plant_state(hard_id)
+	print(
+		"HELIX_GODOT_TEST plants soft_root=", soft.get("root_depth_m"),
+		" hard_root=", hard.get("root_depth_m"),
+		" soft_stage=", soft.get("stage"),
+		" hard_stage=", hard.get("stage"),
+		" count=", grid.plant_count()
+	)
+	if not bool(soft.get("sprouted")) or not bool(hard.get("sprouted")):
+		push_error("demo seeds did not sprout")
+		return 1
+	if float(hard.get("root_depth_m")) >= float(soft.get("root_depth_m")):
+		push_error("hard soil roots were not shallower")
+		return 1
+	var dry = ClassDB.instantiate("HelixVoxelGrid")
+	dry.configure(0.25, 20.0, 5)
+	_fill(dry, 0, 4, 0.02, 0.4)
+	dry.set_weather("dry")
+	dry.set_weather_temperature(300.15)
+	var seed_id := int(dry.plant_seed(2, 5, 2, cotton))
+	dry.step_growth_days(10.0)
+	var seed_state: Dictionary = dry.plant_state(seed_id)
+	if str(seed_state.get("stage")) != "seed":
+		push_error("dry seed sprouted")
+		return 1
+	print("HELIX_GODOT_TEST plants ok")
 	return 0

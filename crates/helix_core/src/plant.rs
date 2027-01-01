@@ -1,18 +1,15 @@
-//! Plant genome data and environment inputs. Growth is a later milestone.
+//! Species-level plant genome and environment inputs.
 //!
-//! Environment values a future growth step will read:
-//! - `soil_hardness` in 0..1, 0 loose and 1 rock-hard
-//! - `soil_moisture` in 0..1, water available to roots
-//! - `wind` in m/s
-//! - `water_availability` in 0..1, including standing water and irrigation
-//! - `temperature_k` of the surrounding air or soil
-//!
-//! The genome does not grow here. [`PlantGenome::environment_stress`] only
-//! reports how far an environment sits outside the stored tolerances, plus
-//! simple response weights a later simulator can multiply into growth rates.
+//! The original environment-response genes stay on [`PlantGenome`]. Species
+//! presets fill those genes plus the biology a growth step needs: thermal-time
+//! base temperature, phenology targets, phyllotaxis, apical dominance, light-use
+//! efficiency, transpiration, allometry, reproduction, and senescence.
+
+use crate::species::{species_biology, SpeciesBiology, SpeciesId};
 
 #[derive(Clone, Copy, Debug)]
 pub struct PlantGenome {
+    pub species: SpeciesId,
     /// 0 ignores hard soil, 1 strongly reduces root depth as hardness rises.
     pub root_depth_vs_hardness: f32,
     /// 0 ignores wet soil, 1 makes saturated mud likely to lose anchorage.
@@ -27,41 +24,31 @@ pub struct PlantGenome {
 
 impl Default for PlantGenome {
     fn default() -> Self {
-        Self {
-            root_depth_vs_hardness: 0.6,
-            anchor_vs_moisture: 0.5,
-            wind_response: 0.4,
-            water_min: 0.15,
-            water_max: 0.85,
-            temperature_min_k: 273.15,
-            temperature_max_k: 313.15,
-        }
+        Self::cotton()
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct PlantEnvironment {
-    pub soil_hardness: f32,
-    pub soil_moisture: f32,
-    pub wind: [f32; 3],
-    pub water_availability: f32,
-    pub temperature_k: f32,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct PlantStress {
-    /// 0 inside tolerance, positive outside.
-    pub water: f32,
-    pub temperature: f32,
-    /// Higher means roots penetrate less.
-    pub root_limit: f32,
-    /// Higher means weaker anchorage in wet soil.
-    pub anchor_loss: f32,
-    /// Higher means stronger wind loading.
-    pub wind_load: f32,
-}
-
 impl PlantGenome {
+    pub fn cotton() -> Self {
+        species_biology(SpeciesId::Cotton).genome()
+    }
+
+    pub fn douglas_fir() -> Self {
+        species_biology(SpeciesId::DouglasFir).genome()
+    }
+
+    pub fn switchgrass() -> Self {
+        species_biology(SpeciesId::Switchgrass).genome()
+    }
+
+    pub fn from_species_name(name: &str) -> Option<Self> {
+        SpeciesId::from_name(name).map(|id| species_biology(id).genome())
+    }
+
+    pub fn biology(&self) -> SpeciesBiology {
+        species_biology(self.species)
+    }
+
     pub fn environment_stress(&self, env: &PlantEnvironment) -> PlantStress {
         let water = if env.water_availability < self.water_min {
             self.water_min - env.water_availability
@@ -88,4 +75,52 @@ impl PlantGenome {
             wind_load: self.wind_response * speed,
         }
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlantEnvironment {
+    pub soil_hardness: f32,
+    pub soil_moisture: f32,
+    pub wind: [f32; 3],
+    pub water_availability: f32,
+    pub temperature_k: f32,
+    pub soil_temperature_k: f32,
+    pub saturated: bool,
+    pub mud: bool,
+    pub frozen: bool,
+    pub light: f32,
+    pub precip_mm_day: f32,
+    pub snow: bool,
+}
+
+impl Default for PlantEnvironment {
+    fn default() -> Self {
+        Self {
+            soil_hardness: 0.45,
+            soil_moisture: 0.15,
+            wind: [0.0, 0.0, 0.0],
+            water_availability: 0.5,
+            temperature_k: 293.15,
+            soil_temperature_k: 293.15,
+            saturated: false,
+            mud: false,
+            frozen: false,
+            light: 1.0,
+            precip_mm_day: 0.0,
+            snow: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlantStress {
+    /// 0 inside tolerance, positive outside.
+    pub water: f32,
+    pub temperature: f32,
+    /// Higher means roots penetrate less.
+    pub root_limit: f32,
+    /// Higher means weaker anchorage in wet soil.
+    pub anchor_loss: f32,
+    /// Higher means stronger wind loading.
+    pub wind_load: f32,
 }

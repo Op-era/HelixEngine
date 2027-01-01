@@ -1,7 +1,7 @@
 use godot::prelude::*;
 
-mod grid;
-mod plant;
+pub mod grid;
+pub mod plant;
 
 struct HelixExtension;
 

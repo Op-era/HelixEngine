@@ -119,7 +119,12 @@ const GLASS_STIFFNESS: &[(f32, f32)] = &[
 
 pub fn reaction_of(id: MaterialId) -> ReactionKind {
     match id {
-        MaterialId::SOFTWOOD | MaterialId::HARDWOOD => ReactionKind::PyrolysisChar,
+        MaterialId::SOFTWOOD
+        | MaterialId::HARDWOOD
+        | MaterialId::GREEN_WOOD
+        | MaterialId::LEAF
+        | MaterialId::ROOT
+        | MaterialId::FRUIT => ReactionKind::PyrolysisChar,
         MaterialId::GYPSUM => ReactionKind::Dehydration,
         MaterialId::GLASS => ReactionKind::Softening,
         MaterialId::CONCRETE => ReactionKind::Spalling,

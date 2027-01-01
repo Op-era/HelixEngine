@@ -1,15 +1,30 @@
 use godot::prelude::*;
 use helix_core::{PlantEnvironment, PlantGenome};
 
-/// Genome data only. Growth is a later milestone.
+/// Species-level genome. Growth lives on [`crate::grid::HelixVoxelGrid`].
 #[derive(GodotClass)]
 #[class(init, base = RefCounted)]
 pub struct HelixPlantGenome {
-    genome: PlantGenome,
+    pub(crate) genome: PlantGenome,
 }
 
 #[godot_api]
 impl HelixPlantGenome {
+    #[func]
+    fn from_species(&mut self, species: GString) -> bool {
+        if let Some(genome) = PlantGenome::from_species_name(&species.to_string()) {
+            self.genome = genome;
+            true
+        } else {
+            false
+        }
+    }
+
+    #[func]
+    fn species(&self) -> GString {
+        GString::from(self.genome.species.name())
+    }
+
     #[func]
     fn set_genes(
         &mut self,
@@ -21,15 +36,13 @@ impl HelixPlantGenome {
         temperature_min_k: f32,
         temperature_max_k: f32,
     ) {
-        self.genome = PlantGenome {
-            root_depth_vs_hardness,
-            anchor_vs_moisture,
-            wind_response,
-            water_min,
-            water_max,
-            temperature_min_k,
-            temperature_max_k,
-        };
+        self.genome.root_depth_vs_hardness = root_depth_vs_hardness;
+        self.genome.anchor_vs_moisture = anchor_vs_moisture;
+        self.genome.wind_response = wind_response;
+        self.genome.water_min = water_min;
+        self.genome.water_max = water_max;
+        self.genome.temperature_min_k = temperature_min_k;
+        self.genome.temperature_max_k = temperature_max_k;
     }
 
     #[func]
@@ -47,6 +60,7 @@ impl HelixPlantGenome {
             wind: [wind.x, wind.y, wind.z],
             water_availability,
             temperature_k,
+            ..PlantEnvironment::default()
         });
         let mut dict = VarDictionary::new();
         dict.set("water", stress.water);
@@ -55,5 +69,42 @@ impl HelixPlantGenome {
         dict.set("anchor_loss", stress.anchor_loss);
         dict.set("wind_load", stress.wind_load);
         dict
+    }
+}
+
+/// Handle for one planted seed. State is read back from the grid that owns it.
+#[derive(GodotClass)]
+#[class(init, base = RefCounted)]
+pub struct HelixPlant {
+    id: i32,
+}
+
+#[godot_api]
+impl HelixPlant {
+    #[func]
+    fn plant_seed(
+        &mut self,
+        grid: Gd<crate::grid::HelixVoxelGrid>,
+        x: i32,
+        y: i32,
+        z: i32,
+        genome: Gd<HelixPlantGenome>,
+    ) -> i32 {
+        let mut grid = grid;
+        let id = grid
+            .bind_mut()
+            .plant_seed_genome(x, y, z, genome.bind().genome);
+        self.id = id;
+        id
+    }
+
+    #[func]
+    fn get_id(&self) -> i32 {
+        self.id
+    }
+
+    #[func]
+    fn state(&self, grid: Gd<crate::grid::HelixVoxelGrid>) -> VarDictionary {
+        grid.bind().plant_state(self.id)
     }
 }

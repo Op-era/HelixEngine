@@ -11,7 +11,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Core tests
-        run: cargo test -p helix_core --test foundation -- --nocapture
+        run: cargo test -p helix_core --tests -- --nocapture
       - name: Build extension
         run: bash scripts/build_addon.sh debug
       - name: Install Godot 4.4
@@ -24,6 +24,7 @@ jobs:
         run: |
           godot --headless --path demo --script res://proof.gd
           godot --headless --path demo --script res://headless_test.gd
+          godot --headless --path demo --quit-after 3
 
   windows:
     runs-on: windows-latest
