@@ -172,11 +172,20 @@ pub struct VoxelGrid {
     pub inhibit_s: f32,
     pub foam_cover: f32,
     pub foam_area_m2: f32,
+    /// Foam blanket depth on a liquid-fuel voxel, metres.
+    pub foam_depth_m: HashMap<(i32, i32, i32), f32>,
+    /// Distance the backdraft flame has travelled from the opening, metres.
+    pub backdraft_flame_m: f32,
+    pub backdraft_active: bool,
+    /// True after an open room has vented below 500 Pa, so the stored
+    /// overpressure of the previously sealed room is not counted as the backdraft peak.
+    pub backdraft_vented: bool,
     pub slopover_area_m2: f32,
     /// Oxygen drawn in through openings on the last gas step, kg.
     pub opening_o2_in_kg: f32,
     /// Burning or smoldering voxels. Combustion walks this list, not the house.
     pub burning_voxels: HashSet<(i32, i32, i32)>,
+    pub smolder_voxels: HashSet<(i32, i32, i32)>,
     /// Sim tick counter used to run moisture and thermal mechanics at 5 Hz.
     pub tick_index: u32,
     pub bounds_cache: std::sync::Mutex<Option<Option<([i32; 3], [i32; 3])>>>,
@@ -231,9 +240,14 @@ impl VoxelGrid {
             inhibit_s: 0.0,
             foam_cover: 0.0,
             foam_area_m2: 0.0,
+            foam_depth_m: HashMap::new(),
+            backdraft_flame_m: 0.0,
+            backdraft_active: false,
+            backdraft_vented: false,
             slopover_area_m2: 0.0,
             opening_o2_in_kg: 0.0,
             burning_voxels: HashSet::new(),
+            smolder_voxels: HashSet::new(),
             tick_index: 0,
             bounds_cache: std::sync::Mutex::new(None),
         }

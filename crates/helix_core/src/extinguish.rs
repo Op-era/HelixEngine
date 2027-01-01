@@ -10,6 +10,17 @@ use crate::gas::{CO2, H2O, N2, O2};
 use crate::grid::VoxelGrid;
 use crate::material::MaterialId;
 
+/// NFPA 11 minimum foam-solution application rate for hydrocarbon fuels.
+pub const NFPA11_HYDROCARBON_L_MIN_M2: f32 = 4.1;
+/// Low-expansion foam expansion ratio.
+pub const FOAM_EXPANSION: f32 = 8.0;
+/// Blanket depth that blocks vapor release and radiation feedback.
+pub const FOAM_BLANKET_M: f32 = 0.010;
+/// Time for 25% of the foam solution to drain, seconds. About 3 min.
+pub const FOAM_DRAIN_25_S: f32 = 180.0;
+/// EN 1568-3 Class I extinguishment time for a hydrocarbon fire, seconds.
+pub const EN1568_CLASS_I_EXTINGUISH_S: f32 = 180.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
     Water,
@@ -160,24 +171,96 @@ impl VoxelGrid {
     }
 
     fn apply_foam(&mut self, x: i32, y: i32, z: i32, mass_kg: f32) {
-        self.foam_cover = (self.foam_cover + mass_kg).min(4.0);
-        self.foam_area_m2 = (self.foam_area_m2 - self.face_area() * mass_kg * 8.0).max(0.0);
-        if self.get_material(x, y, z) == MaterialId::OIL
-            || self.get_material(x, y, z) == MaterialId::GASOLINE
-        {
-            self.clear_voxel_flame(x, y, z);
+        // Treat the applied mass as foam solution at about 1000 kg/m³.
+        self.apply_foam_solution_l(x, y, z, mass_kg * 1000.0);
+    }
+
+    /// Apply finished foam solution, litres, onto the liquid surface at (x, y, z)
+    /// and its neighbours. NFPA 11 hydrocarbon rate is 4.1 L/min/m².
+    pub fn apply_foam_solution_l(&mut self, x: i32, y: i32, z: i32, litres: f32) {
+        if litres <= 0.0 {
+            return;
         }
-        for (dx, dy, dz) in [(0, 1, 0), (0, 0, 0), (1, 0, 0), (-1, 0, 0)] {
-            let nx = x + dx;
-            let ny = y + dy;
-            let nz = z + dz;
-            if self.is_gas_coord(nx, ny, nz) {
-                self.ensure_gas(nx, ny, nz);
-                if let Some(cell) = self.gas.cells.get_mut(&(nx, ny, nz)) {
-                    cell.mass[O2] *= 0.4;
-                }
+        let mut targets = vec![(x, y, z)];
+        for (dx, _, dz) in [(1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1), (1, 0, 1), (-1, 0, -1), (1, 0, -1), (-1, 0, 1)] {
+            targets.push((x + dx, y, z + dz));
+        }
+        let liquid: Vec<(i32, i32, i32)> = targets
+            .into_iter()
+            .filter(|&(tx, ty, tz)| {
+                let id = self.get_material(tx, ty, tz);
+                id == MaterialId::OIL || id == MaterialId::GASOLINE
+            })
+            .collect();
+        if liquid.is_empty() {
+            return;
+        }
+        // Low-expansion foam, expansion ratio 8. Depth added is solution volume
+        // times expansion, spread over the wetted liquid area.
+        let area = self.face_area() * liquid.len() as f32;
+        let depth = (litres / 1000.0) * FOAM_EXPANSION / area.max(1.0e-4);
+        for key in liquid {
+            let entry = self.foam_depth_m.entry(key).or_insert(0.0);
+            *entry += depth;
+            if *entry >= FOAM_BLANKET_M {
+                self.clear_voxel_flame(key.0, key.1, key.2);
             }
         }
+        self.foam_cover = self
+            .foam_depth_m
+            .values()
+            .copied()
+            .fold(0.0, f32::max);
+    }
+
+    /// Apply foam solution to every liquid-fuel voxel at `litres` total.
+    pub fn apply_foam_pool_l(&mut self, litres: f32) {
+        let mut liquid = Vec::new();
+        for [x, y, z] in self.occupied_voxels() {
+            let id = self.get_material(x, y, z);
+            if id == MaterialId::OIL || id == MaterialId::GASOLINE {
+                liquid.push((x, y, z));
+            }
+        }
+        if liquid.is_empty() || litres <= 0.0 {
+            return;
+        }
+        let area = self.face_area() * liquid.len() as f32;
+        let depth = (litres / 1000.0) * FOAM_EXPANSION / area.max(1.0e-4);
+        for key in liquid {
+            let entry = self.foam_depth_m.entry(key).or_insert(0.0);
+            *entry += depth;
+            if *entry >= FOAM_BLANKET_M {
+                self.clear_voxel_flame(key.0, key.1, key.2);
+            }
+        }
+    }
+
+    /// Drain the blanket and keep covered liquid from burning. Drainage follows
+    /// a 25% drain time of about 3 min, typical of a stable low-expansion foam.
+    pub fn step_foam(&mut self, dt: f32) {
+        if dt <= 0.0 || self.foam_depth_m.is_empty() {
+            return;
+        }
+        let drain = dt / FOAM_DRAIN_25_S;
+        let keys: Vec<(i32, i32, i32)> = self.foam_depth_m.keys().copied().collect();
+        for key in keys {
+            if let Some(depth) = self.foam_depth_m.get_mut(&key) {
+                *depth = (*depth * (1.0 - 0.25 * drain)).max(0.0);
+            }
+            if self.foam_covers(key.0, key.1, key.2) {
+                self.clear_voxel_flame(key.0, key.1, key.2);
+            }
+        }
+        self.foam_depth_m.retain(|_, depth| *depth > 1.0e-8);
+    }
+
+    pub fn foam_covers(&self, x: i32, y: i32, z: i32) -> bool {
+        self.foam_depth_m
+            .get(&(x, y, z))
+            .copied()
+            .unwrap_or(0.0)
+            >= FOAM_BLANKET_M
     }
 
     fn clear_voxel_flame(&mut self, x: i32, y: i32, z: i32) {
@@ -190,7 +273,10 @@ impl VoxelGrid {
     pub fn oil_burning_area_m2(&self) -> f32 {
         let mut area = 0.0;
         for [x, y, z] in self.occupied_voxels() {
-            if self.get_material(x, y, z) == MaterialId::OIL && self.sample_dna(x, y, z).burning {
+            if self.get_material(x, y, z) == MaterialId::OIL
+                && self.sample_dna(x, y, z).burning
+                && !self.foam_covers(x, y, z)
+            {
                 area += self.face_area();
             }
         }

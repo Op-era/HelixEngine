@@ -99,8 +99,10 @@ impl VoxelGrid {
         if self.gas.enabled {
             self.step_compartment_fire(dt);
             self.step_gas(dt);
+            self.step_compartment_pressure(dt);
         }
         self.advance_burning_char(dt);
+        self.step_foam(dt);
         self.step_debris_heat(dt);
         // Moisture and thermal mechanics change slowly. Run them at 5 Hz.
         // Small scenes keep the 20 Hz moisture and mechanics step. A large
