@@ -8,7 +8,7 @@ func _init() -> void:
 	while frames < 900:
 		await process_frame
 		frames += 1
-		if scene.debris_bodies.size() >= 2 and float(scene.fire_minutes) > 80.0:
+		if scene.debris_bodies.size() >= 1 and float(scene.grid.tip_sag_m(14, 7, 2)) > 0.0 and float(scene.fire_minutes) > 80.0:
 			break
 	# Let the detached pieces fall before the capture.
 	for _i in 90:

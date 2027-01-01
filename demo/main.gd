@@ -39,7 +39,7 @@ func _physics_process(delta: float) -> void:
 		steel_heated = true
 		print("HELIX_DEMO steel_heated")
 	if fire_minutes > 85.0:
-		print("HELIX_DEMO ok debris=", debris_bodies.size(), " fire_min=", fire_minutes, " steel_k=", grid.get_temperature(12, 7, 2), " steel_mid=", grid.get_material(12, 7, 2))
+		print("HELIX_DEMO ok debris=", debris_bodies.size(), " fire_min=", fire_minutes, " steel_k=", grid.get_temperature(12, 7, 2), " steel_mid=", grid.get_material(12, 7, 2), " steel_sag_m=", grid.tip_sag_m(14, 7, 2), " plastic_strain=", grid.max_plastic_strain())
 		set_physics_process(false)
 
 func _build_world() -> void:

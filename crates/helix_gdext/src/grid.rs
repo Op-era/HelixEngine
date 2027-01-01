@@ -312,6 +312,16 @@ impl HelixVoxelGrid {
     }
 
     #[func]
+    fn tip_sag_m(&self, x: i32, y: i32, z: i32) -> f32 {
+        self.grid.tip_sag_m(x, y, z)
+    }
+
+    #[func]
+    fn max_plastic_strain(&self) -> f32 {
+        self.grid.max_plastic_strain()
+    }
+
+    #[func]
     fn debris_state(&self, index: i32) -> VarDictionary {
         let mut dict = VarDictionary::new();
         let Some(cluster) = self.grid.debris.get(index.max(0) as usize) else {
