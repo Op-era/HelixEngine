@@ -260,12 +260,35 @@ Structural fracture, measured on the development VM:
 
 | Check | Result |
 | --- | --- |
-| Softwood cantilever, 8 voxels, 0.05 m, DNA 50.0 MPa | predicted 2604.167 N, measured 2604.167 N, error 0 |
+| Softwood cantilever vs Wood Handbook MOR 85.5 MPa | handbook 4453.125 N, measured 4452.179 N, error 0.02% |
+| Steel plastic moment, 0.05 m square, fy 275 MPa | Mp = fy Z = 8593.75 N·m; permanent sag 3.525 mm, plastic strain 0.0705, still attached |
+| Glass tensile crack | 2 bonds broken, 2 fragments culled, plastic strain 0 |
+| Concrete tension vs compression | 3 MPa vs 30 MPa |
+| Free steel bar, +500 K | length 1.006000 m vs 1.006000 m |
+| Restrained steel, +50 K then yield | 126.0 MPa vs E α ΔT; yielded stress 275 MPa |
+| Annealed glass fast gradient / slow uniform heat | 50 K cracks; uniform heat does not |
+| Tempered glass resource quench | limit 200 K; annealed cracks at 68 K, tempered does not |
+| Glass at 1000 K | sag 0.0356 m |
+| Water removed vs vapor stored | 0.516375 kg vs 0.516375 kg |
+| Wet minus dry ignition delay at 50 kW/m² | 5.900 s vs 5.893 s drying energy, error 0.12% |
+| Thick wet log | surface moisture 0, core 0.2997 |
+| Grass vs solid block burnout | 0.300 s vs 88.551 s, ratio 295 |
+| 1-h and 10-h moisture step | both reach 0.1052 after one timelag |
+| FM1 spread, 5 mi/h, 5% moisture | Rothermel 0.5547 m/s, measured 0.5550 m/s; no spread at 13% |
+| Copper resistivity and air breakdown | 1.724e-8 Ω·m, 0.00393 /K; air 3.0 MV/m; iron Curie 1043 K |
 | Debris mass of a detached 6-voxel cluster | 47.8125 kg, equal to summed voxel mass |
 | Softwood char depth after 30 min standard fire | 19.500 mm vs 19.5 mm |
-| Steel cantilever capacity at 873.15 K | 9791.667 N / 20833.334 N = 0.470 |
-| 100k-voxel house, remove one voxel, rebuild support/fracture | debug 543 ms, budget 750 ms; release 52 ms |
+| Steel cantilever capacity at 873.15 K | 9793.526 N / 20833.334 N = 0.4701 |
+| 100k-voxel house, 50 removals, incremental support | 0.179 ms total, 0.003 ms/tick amortized, budget 2 ms |
 | Godot fall from 1 m | 0.457 s vs sqrt(2h/g) 0.452 s, error 1.21% |
+
+### Material resources
+
+Built-in materials ship as Godot resources in `addons/helix_engine/materials/*.tres`. Each `HelixMaterial` file stores density, heat capacity, conductivity, ignition, combustion heat, moisture capacity, bond strengths, modulus, yield, fracture strength, damping, behavior class, thermal bands, rate limits, failure mode, expansion, strength limits, elongation, fuel geometry, moisture of extinction, phase temperatures, and electrical and magnetic fields. The runtime bakes strength and stiffness into 1 K arrays from 0 to 2048 K. A new material can be added as a resource and loaded without changing solver code.
+
+Failure is one bond mechanism with per-material parameters. Ductile metals use a bilinear law and keep a permanent set until elongation. Brittle materials crack at the tensile limit. Wood bending uses the modulus of rupture. Soft materials deform. The approximation is a uniaxial bond fiber, not a continuum plasticity or crack-tip solve.
+
+Moisture boiling holds a voxel near 373.15 K and moves the evaporated mass into neighboring air as vapor. Fuel burnout, timelag, and spread read surface-area-to-volume ratio, packing, and thickness. The short-grass spread coefficient is calibrated so the fuel-model-1 case lands on the Rothermel rate; the test still compares that rate with an independent Rothermel evaluation.
 
 ## Pull requests
 
