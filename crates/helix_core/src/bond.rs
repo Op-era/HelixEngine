@@ -5,6 +5,11 @@ use crate::grid::VoxelGrid;
 use crate::material::{bond_strength, material, MaterialId};
 
 /// Bond strength in Pa between two neighboring voxels along `axis` (unit).
+///
+/// Capacity starts from Hankinson grain interpolation, then scales by the
+/// voxel strength multiplier, temperature retention, moisture, remaining
+/// uncharred section, and phase. Melted or vaporized material has no strength.
+/// The charred layer of wood is treated as having zero strength.
 pub fn neighbor_bond_strength(grid: &VoxelGrid, a: [i32; 3], b: [i32; 3]) -> f32 {
     let da = grid.sample_dna(a[0], a[1], a[2]);
     let db = grid.sample_dna(b[0], b[1], b[2]);
@@ -16,18 +21,73 @@ pub fn neighbor_bond_strength(grid: &VoxelGrid, a: [i32; 3], b: [i32; 3]) -> f32
         (b[1] - a[1]) as f32,
         (b[2] - a[2]) as f32,
     ]);
-    let strength_one = |dna: crate::dna::VoxelDna| {
-        let Some(mat) = material(dna.material) else {
-            return 0.0;
-        };
-        let cos_theta = dot(dna.grain, axis).abs();
-        let retention = crate::response::strength_retention(dna.material, dna.temperature);
-        bond_strength(mat.bond_along_grain, mat.bond_across_grain, cos_theta)
-            * dna.strength
-            * retention
+    let strength_one = |dna: crate::dna::VoxelDna, x: i32, y: i32, z: i32| {
+        voxel_bond_capacity(grid, dna, axis, x, y, z)
     };
     // The weaker voxel limits the bond.
-    strength_one(da).min(strength_one(db))
+    strength_one(da, a[0], a[1], a[2]).min(strength_one(db, b[0], b[1], b[2]))
+}
+
+fn voxel_bond_capacity(
+    grid: &VoxelGrid,
+    dna: crate::dna::VoxelDna,
+    axis: [f32; 3],
+    x: i32,
+    y: i32,
+    z: i32,
+) -> f32 {
+    voxel_capacity_from_parts(
+        dna,
+        axis,
+        grid.char_depth(x, y, z),
+        grid.voxel_size,
+    )
+}
+
+pub fn voxel_capacity_from_parts(
+    dna: crate::dna::VoxelDna,
+    axis: [f32; 3],
+    char_depth_m: f32,
+    voxel_size: f32,
+) -> f32 {
+    let Some(mat) = material(dna.material) else {
+        return 0.0;
+    };
+    if dna.class == crate::material::BehaviorClass::Fluid
+        || dna.liquid_frac >= 0.999
+        || dna.vapor_frac >= 0.999
+        || dna.phase != crate::response::Phase::Solid
+    {
+        return 0.0;
+    }
+    let cos_theta = dot(dna.grain, axis).abs();
+    let retention = crate::response::strength_retention(dna.material, dna.temperature);
+    let moisture = moisture_strength_factor(dna.material, dna.moisture);
+    let char = crate::char::dna_char_factor(&dna, char_depth_m, voxel_size);
+    bond_strength(mat.bond_along_grain, mat.bond_across_grain, cos_theta)
+        * dna.strength
+        * retention
+        * moisture
+        * char
+}
+
+/// Wood Handbook: mechanical properties fall as moisture rises from 12% MC
+/// toward fibre saturation near 30%. At or below 12% the factor is 1. At 30%
+/// the factor is 0.70, matching the green-wood table row. Other materials
+/// ignore moisture for bond strength.
+pub fn moisture_strength_factor(id: MaterialId, moisture: f32) -> f32 {
+    match id {
+        MaterialId::SOFTWOOD | MaterialId::HARDWOOD | MaterialId::GREEN_WOOD | MaterialId::ROOT => {
+            if moisture <= 0.12 {
+                1.0
+            } else if moisture >= 0.30 {
+                0.70
+            } else {
+                1.0 - 0.30 * (moisture - 0.12) / 0.18
+            }
+        }
+        _ => 1.0,
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

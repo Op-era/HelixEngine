@@ -203,12 +203,19 @@ fn grow_fir_years(years: f32) -> (f32, f32) {
 #[test]
 fn douglas_fir_height_vs_age_matches_king_1966_site_110() {
     // King 1966, 50-year site index 110 ft, breast-height age.
-    // Heights from the published table: 10 yr 26.8 ft, 20 yr 53.9 ft, 30 yr 76.4 ft.
-    // Converted with 0.3048 m/ft. Tolerance 35% covers BH-age lag and site scatter.
+    // Heights from the published table: 10 yr 26.8 ft, 20 yr 53.9 ft, 30 yr 76.4 ft,
+    // 50 yr 110 ft. Converted with 0.3048 m/ft. Tolerance 10%.
+    // Height is grown by the daily increment model, not read from this table.
+    let fit = helix_core::DOUGLAS_FIR_HEIGHT_FIT;
+    println!(
+        "FIR_FIT peak_annual_m={:.3} decline_age_yr={:.2} decline_power={:.2}",
+        fit.peak_annual_m, fit.decline_age_yr, fit.decline_power
+    );
     let cases = [
         (10.0, 26.8 * 0.3048),
         (20.0, 53.9 * 0.3048),
         (30.0, 76.4 * 0.3048),
+        (50.0, 110.0 * 0.3048),
     ];
     for (years, king_m) in cases {
         let (height_m, dbh_m) = grow_fir_years(years);
@@ -219,8 +226,8 @@ fn douglas_fir_height_vs_age_matches_king_1966_site_110() {
             "FIR_KING age_yr={years:.0} height_m={height_m:.3} king_si110_m={king_m:.3} rel_err={rel:.3} dbh_m={dbh_m:.4} larsen_hann_m={hann_m:.3} hann_rel={hann_rel:.3}"
         );
         assert!(
-            rel <= 0.35,
-            "age {years} height {height_m} m outside 35% of King 1966 SI 110 value {king_m} m"
+            rel <= 0.10,
+            "age {years} height {height_m} m outside 10% of King 1966 SI 110 value {king_m} m"
         );
         // Allometric cross-check only. Height is not computed from this equation.
         assert!(

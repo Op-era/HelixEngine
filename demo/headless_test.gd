@@ -9,6 +9,7 @@ func _init() -> void:
 	failed += _check_api()
 	failed += _check_ignition()
 	failed += _check_plants()
+	failed += _check_fracture_api()
 	if failed == 0:
 		print("HELIX_GODOT_TEST ok")
 		quit(0)
@@ -110,4 +111,17 @@ func _check_plants() -> int:
 		push_error("dry seed sprouted")
 		return 1
 	print("HELIX_GODOT_TEST plants ok")
+	return 0
+
+func _check_fracture_api() -> int:
+	var grid = ClassDB.instantiate("HelixVoxelGrid")
+	grid.configure(0.05, 20.0, 1)
+	grid.set_material(0, 0, 0, "softwood")
+	grid.apply_standard_fire(30.0)
+	var depth_mm: float = grid.char_depth(0, 0, 0) * 1000.0
+	print("HELIX_GODOT_TEST char_depth_mm=", depth_mm)
+	if absf(depth_mm - 19.5) / 19.5 > 0.02:
+		push_error("char depth mismatch")
+		return 1
+	print("HELIX_GODOT_TEST fracture api ok")
 	return 0

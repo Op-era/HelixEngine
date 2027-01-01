@@ -61,6 +61,8 @@ pub struct Plant {
     pub tilt_rad: f32,
     pub snow_kg: f32,
     pub failure: FailureMode,
+    /// True after the failed shoot has already become debris.
+    pub detached: bool,
     pub voxels: Vec<[i32; 3]>,
 }
 
@@ -88,6 +90,7 @@ impl Plant {
             tilt_rad: 0.0,
             snow_kg: 0.0,
             failure: FailureMode::None,
+            detached: false,
             voxels: Vec::new(),
         }
     }
@@ -529,7 +532,11 @@ fn photosynthesize_and_allocate(
         // annual increment. It is not read from a height-diameter equation.
         let age = plant.age_days / 365.25;
         let vigor = (gdd_today / 7.0).clamp(0.0, 1.15) * f_water * f_light;
-        let annual = 0.80 * vigor / (1.0 + (age / 24.0).powf(1.25));
+        // Height still emerges from thermal time, water, light, and a declining
+        // annual increment. The three increment parameters were fitted offline
+        // so SI 110 Douglas-fir sits near King 1966; height is not read from
+        // that table. See species::DOUGLAS_FIR_HEIGHT_FIT.
+        let annual = crate::species::DOUGLAS_FIR_HEIGHT_FIT.annual_increment_m(age, vigor);
         plant.height_m = (plant.height_m + annual / 365.25).min(bio.mature_height_m);
         // Diameter increment is independent of the Larsen and Hann equation.
         plant.dbh_m = (plant.dbh_m + 0.0076 * vigor / 365.25).min(bio.mature_dbh_m);
@@ -706,14 +713,19 @@ fn voxelize_plant(grid: &mut VoxelGrid, id: u32) {
     let mut placed = Vec::new();
 
     place_roots(grid, &plant, dx, &mut placed);
-    if plant.sprouted() && plant.gdd >= plant.genome.biology().gdd_emerge * 0.5 {
+    let sprouted_shoot = plant.sprouted() && plant.gdd >= plant.genome.biology().gdd_emerge * 0.5;
+    if plant.failure == FailureMode::None && sprouted_shoot {
         place_shoot(grid, &plant, dx, &mut placed);
-    }
-
-    if plant.failure == FailureMode::Toppled {
-        lay_down(grid, &plant, &mut placed);
+    } else if plant.failure != FailureMode::None && !plant.detached && sprouted_shoot {
+        place_shoot(grid, &plant, dx, &mut placed);
+        if plant.failure == FailureMode::Toppled {
+            detach_toppled(grid, &plant, &mut placed);
+        } else {
+            detach_snapped(grid, &plant, &mut placed);
+        }
+        grid.plants.plants[index].detached = true;
     } else if plant.failure == FailureMode::Snapped {
-        snap_stem(grid, &plant, &mut placed);
+        place_stump(grid, &plant, dx, &mut placed);
     }
 
     grid.plants.plants[index].voxels = placed;
@@ -989,56 +1001,51 @@ fn place_grass_canopy(
     let _ = dx;
 }
 
-fn lay_down(grid: &mut VoxelGrid, plant: &Plant, placed: &mut Vec<[i32; 3]>) {
-    let stem: Vec<[i32; 3]> = placed
-        .iter()
-        .copied()
-        .filter(|v| grid.get_material(v[0], v[1], v[2]) == MaterialId::GREEN_WOOD)
-        .collect();
-    for v in &stem {
-        if grid.get_material(v[0], v[1], v[2]).is_plant() {
-            grid.clear_voxel(v[0], v[1], v[2]);
-        }
-    }
-    placed.retain(|v| grid.get_material(v[0], v[1], v[2]).is_plant());
-    let len = stem.len().max(1) as i32;
-    for i in 0..len {
+fn place_stump(grid: &mut VoxelGrid, plant: &Plant, dx: f32, placed: &mut Vec<[i32; 3]>) {
+    let break_y = plant.y + 2;
+    let base_y = plant.y + 1;
+    for y in base_y..=break_y {
         put_plant_voxel(
             grid,
-            plant.x + i,
-            plant.y + 1,
+            plant.x,
+            y,
             plant.z,
             MaterialId::GREEN_WOOD,
             RegionId::PLANT_STEM,
-            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
             placed,
         );
     }
+    let _ = dx;
 }
 
-fn snap_stem(grid: &mut VoxelGrid, plant: &Plant, placed: &mut Vec<[i32; 3]>) {
+/// Toppled plants lose anchorage. Above-ground voxels leave the static grid
+/// through the same debris path used by structural fracture. Roots stay.
+fn detach_toppled(grid: &mut VoxelGrid, plant: &Plant, placed: &mut Vec<[i32; 3]>) {
+    let shoot: Vec<[i32; 3]> = placed
+        .iter()
+        .copied()
+        .filter(|v| {
+            let id = grid.get_material(v[0], v[1], v[2]);
+            id.is_plant() && id != MaterialId::ROOT
+        })
+        .collect();
+    placed.retain(|v| !shoot.contains(v));
+    let _ = plant;
+    grid.detach_voxels_as_debris(&shoot);
+}
+
+/// Snapped stems keep the stump and roots. Everything above the break becomes
+/// debris on the shared fracture path.
+fn detach_snapped(grid: &mut VoxelGrid, plant: &Plant, placed: &mut Vec<[i32; 3]>) {
     let break_y = plant.y + 2;
     let above: Vec<[i32; 3]> = placed
         .iter()
         .copied()
-        .filter(|v| v[1] > break_y)
+        .filter(|v| v[1] > break_y && grid.get_material(v[0], v[1], v[2]).is_plant())
         .collect();
-    for v in above {
-        if grid.get_material(v[0], v[1], v[2]).is_plant() {
-            grid.clear_voxel(v[0], v[1], v[2]);
-        }
-        placed.retain(|p| p != &v);
-        put_plant_voxel(
-            grid,
-            v[0] + 1,
-            plant.y + 1,
-            v[2],
-            MaterialId::GREEN_WOOD,
-            RegionId::PLANT_STEM,
-            [1.0, 0.0, 0.0],
-            placed,
-        );
-    }
+    placed.retain(|v| !above.contains(v));
+    grid.detach_voxels_as_debris(&above);
 }
 
 /// Apply the current wind as a discrete stability check after growth.

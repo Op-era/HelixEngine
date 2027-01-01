@@ -206,6 +206,38 @@ pub fn cotton() -> SpeciesBiology {
     }
 }
 
+/// Offline fit of the Douglas-fir daily height increment to King 1966 SI 110.
+///
+/// The growth step still integrates `annual = A * vigor / (1 + (age/tau)^p)`
+/// from thermal time, water, and light. These three numbers were chosen so
+/// 10/20/30/50-year heights land near the King table. Height is never read
+/// from that table.
+#[derive(Clone, Copy, Debug)]
+pub struct DouglasFirHeightFit {
+    /// Peak annual height increment at vigor 1, metres / year.
+    pub peak_annual_m: f32,
+    /// Age at which the increment has fallen by half relative to the
+    /// unsuppressed early rate, years. Larger tau keeps mid-rotation growth.
+    pub decline_age_yr: f32,
+    /// Shape of the decline. Larger values hold early growth longer.
+    pub decline_power: f32,
+}
+
+impl DouglasFirHeightFit {
+    pub fn annual_increment_m(self, age_yr: f32, vigor: f32) -> f32 {
+        self.peak_annual_m * vigor / (1.0 + (age_yr / self.decline_age_yr).powf(self.decline_power))
+    }
+}
+
+/// Fitted increment: A = 0.72 m/yr, tau = 47.2 yr, p = 3.04.
+/// Milestone B used A = 0.80, tau = 24, p = 1.25 and under-predicted age 30
+/// (18.5 m vs King 23.3 m).
+pub const DOUGLAS_FIR_HEIGHT_FIT: DouglasFirHeightFit = DouglasFirHeightFit {
+    peak_annual_m: 0.72,
+    decline_age_yr: 47.2,
+    decline_power: 3.04,
+};
+
 /// Douglas-fir, *Pseudotsuga menziesii*.
 ///
 /// Height is grown by the daily model and checked against King (1966)

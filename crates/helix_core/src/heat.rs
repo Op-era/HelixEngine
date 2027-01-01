@@ -96,6 +96,13 @@ impl VoxelGrid {
         }
 
         self.step_surfaces(dt);
+        self.advance_burning_char(dt);
+        self.step_debris_heat(dt);
+        self.step_moisture(dt);
+        self.step_thermal_mechanics(dt);
+        if self.fracture_enabled {
+            self.step_fracture();
+        }
         self.time_s += dt as f64;
     }
 
@@ -147,7 +154,8 @@ impl VoxelGrid {
                 let cap = (dry_mass * mat.specific_heat).max(1.0e-6);
                 chunk.temperature[index] += into_bulk / cap;
                 chunk.sleeping = false;
-                let dry_enough = skin_moisture <= 0.02 && chunk.moisture[index] <= 0.02;
+                // Surface dries first. A wet core does not block surface ignition.
+                let dry_enough = skin_moisture <= 0.02;
                 if mat.combustible
                     && chunk.fuel_mass[index] > 0.0
                     && dry_enough

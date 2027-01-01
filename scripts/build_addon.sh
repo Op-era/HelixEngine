@@ -25,6 +25,10 @@ stage() {
   if [[ "$dest" != "$root/addons/helix_engine" ]]; then
     cp "$root/addons/helix_engine/helix_engine.gdextension" "$dest/helix_engine.gdextension"
   fi
+  mkdir -p "$dest/materials"
+  if [[ "$dest" != "$root/addons/helix_engine" ]]; then
+    cp "$root/addons/helix_engine/materials/"*.tres "$dest/materials/"
+  fi
   if [[ -f "$src" ]]; then
     cp "$src" "$dest/bin/$linux_name"
   fi

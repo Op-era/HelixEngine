@@ -36,6 +36,14 @@ pub struct Chunk {
     pub char_fraction: Vec<f32>,
     pub liquid_frac: Vec<f32>,
     pub vapor_frac: Vec<f32>,
+    /// Free vapor mass in this voxel, kg. Bound water stays in moisture.
+    pub vapor_kg: Vec<f32>,
+    /// Surface-area-to-volume ratio, 1/m.
+    pub sav_1_m: Vec<f32>,
+    /// Packing ratio, bulk density divided by particle density.
+    pub packing: Vec<f32>,
+    /// Characteristic fuel thickness, metres.
+    pub thickness_m: Vec<f32>,
     pub reaction: Vec<f32>,
     pub flags: Vec<u8>,
     pub extras: ExtraChannels,
@@ -61,6 +69,10 @@ impl Chunk {
             char_fraction: vec![0.0; CHUNK_VOXELS],
             liquid_frac: vec![0.0; CHUNK_VOXELS],
             vapor_frac: vec![0.0; CHUNK_VOXELS],
+            vapor_kg: vec![0.0; CHUNK_VOXELS],
+            sav_1_m: vec![0.0; CHUNK_VOXELS],
+            packing: vec![0.0; CHUNK_VOXELS],
+            thickness_m: vec![0.0; CHUNK_VOXELS],
             reaction: vec![0.0; CHUNK_VOXELS],
             flags: vec![0; CHUNK_VOXELS],
             extras: ExtraChannels::new(),
@@ -123,6 +135,33 @@ pub struct VoxelGrid {
     pinned: HashSet<(i32, i32, i32)>,
     /// Living plants growing in this grid. Growth uses a coarse daily step.
     pub plants: crate::growth::PlantStand,
+    /// Anchored voxels that count as structural supports.
+    pub anchors: HashSet<(i32, i32, i32)>,
+    /// Bonds broken by the fracture solver.
+    pub broken_bonds: HashSet<crate::structure::BondKey>,
+    /// External loads applied for the current fracture solve, newtons.
+    pub loads: Vec<crate::structure::AppliedLoad>,
+    /// Detached clusters that keep their DNA and stay in the heat sim.
+    pub debris: Vec<crate::debris::DebrisCluster>,
+    pub next_debris_id: u32,
+    /// When true, `step` also runs support flood-fill and fracture.
+    pub fracture_enabled: bool,
+    /// Gravity load used by the approximate stress pass.
+    pub gravity_enabled: bool,
+    /// Permanent plastic state of each bond.
+    pub bond_plastic: HashMap<crate::structure::BondKey, crate::failure::BondPlastic>,
+    /// Permanent voxel rest offsets from plastic sag, metres.
+    pub voxel_offset: HashMap<(i32, i32, i32), [f32; 3]>,
+    /// Dissipated plastic work, joules.
+    pub plastic_dissipation_j: f32,
+    /// Temperature at which the voxel was stress-free, kelvin.
+    pub thermal_ref: HashMap<(i32, i32, i32), f32>,
+    /// Moisture at which the voxel was stress-free.
+    pub moisture_ref: HashMap<(i32, i32, i32), f32>,
+    /// Structure changed since the last completed fracture rebuild.
+    pub structure_dirty: bool,
+    /// Cached supported voxels from the last full support flood.
+    pub support_cache: HashSet<(i32, i32, i32)>,
 }
 
 impl Default for VoxelGrid {
@@ -151,6 +190,20 @@ impl VoxelGrid {
             sleep_delta_k: 0.25,
             pinned: HashSet::new(),
             plants: crate::growth::PlantStand::new(),
+            anchors: HashSet::new(),
+            broken_bonds: HashSet::new(),
+            loads: Vec::new(),
+            debris: Vec::new(),
+            next_debris_id: 1,
+            fracture_enabled: false,
+            gravity_enabled: true,
+            bond_plastic: HashMap::new(),
+            voxel_offset: HashMap::new(),
+            plastic_dissipation_j: 0.0,
+            thermal_ref: HashMap::new(),
+            moisture_ref: HashMap::new(),
+            structure_dirty: true,
+            support_cache: HashSet::new(),
         }
     }
 
@@ -169,6 +222,9 @@ impl VoxelGrid {
     pub fn set_material(&mut self, x: i32, y: i32, z: i32, id: MaterialId) {
         let dna = nominal_voxel_dna(id, self.voxel_size);
         self.write_dna(x, y, z, dna);
+        if let Some(profile) = crate::catalog::profile(id) {
+            self.set_fuel_geometry(x, y, z, profile.sav_1_m, profile.packing_ratio, profile.thickness_m);
+        }
     }
 
     pub fn generate_dna_at(&mut self, x: i32, y: i32, z: i32, ranges: &DnaRanges) {
@@ -357,6 +413,7 @@ impl VoxelGrid {
             chunk.sleeping = false;
         }
         self.pinned.remove(&(x, y, z));
+        self.anchors.remove(&(x, y, z));
     }
 
     pub fn set_region(&mut self, x: i32, y: i32, z: i32, region: crate::dna::RegionId) {

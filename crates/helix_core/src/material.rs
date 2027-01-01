@@ -63,6 +63,8 @@ impl MaterialId {
     pub const LEAF: Self = Self(12);
     pub const ROOT: Self = Self(13);
     pub const FRUIT: Self = Self(14);
+    /// Air voxel that can hold vapor. Not a solid.
+    pub const AIR: Self = Self(15);
 
     pub fn is_plant(self) -> bool {
         matches!(
@@ -414,14 +416,39 @@ pub const MATERIALS: &[Material] = &[
         damping: 0.14,
         combustible: true,
     },
+    Material {
+        id: MaterialId::AIR,
+        name: "air",
+        class: BehaviorClass::Fluid,
+        density: 1.161,
+        specific_heat: 1007.0,
+        conductivity: 0.0263,
+        ignition_temperature: NONCOMBUSTIBLE_IGNITION_K,
+        heat_of_combustion: 0.0,
+        moisture_capacity: 0.0,
+        bond_along_grain: 0.0,
+        bond_across_grain: 0.0,
+        youngs_modulus: 1.0e5,
+        yield_strength: 0.0,
+        fracture_strength: 0.0,
+        damping: 0.2,
+        combustible: false,
+    },
 ];
 
 pub fn material(id: MaterialId) -> Option<&'static Material> {
-    MATERIALS.iter().find(|m| m.id == id)
+    MATERIALS
+        .iter()
+        .find(|m| m.id == id)
+        .or_else(|| crate::catalog::dynamic_material(id))
 }
 
 pub fn material_by_name(name: &str) -> Option<&'static Material> {
-    MATERIALS.iter().find(|m| m.name.eq_ignore_ascii_case(name))
+    if let Some(mat) = MATERIALS.iter().find(|m| m.name.eq_ignore_ascii_case(name)) {
+        return Some(mat);
+    }
+    let id = crate::catalog::id_by_name(name)?;
+    material(id)
 }
 
 /// Hankinson-style interpolation. `cos_theta` is the absolute cosine of the
