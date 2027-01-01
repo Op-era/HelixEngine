@@ -1,0 +1,10 @@
+[package]
+name = "helix_core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Game-agnostic procedural DNA, voxel storage, and heat simulation for HelixEngine"
+
+[dependencies]
+rayon = "1.10"

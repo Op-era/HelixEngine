@@ -1,1 +1,10 @@
 /target
+**/*.rs.bk
+.DS_Store
+demo/.godot/*
+!demo/.godot/extension_list.cfg
+addons/helix_engine/bin/*
+!addons/helix_engine/bin/.gitkeep
+demo/addons/helix_engine/bin/*
+!demo/addons/helix_engine/bin/.gitkeep
+*.translation
