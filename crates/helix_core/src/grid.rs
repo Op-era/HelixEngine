@@ -162,6 +162,19 @@ pub struct VoxelGrid {
     pub structure_dirty: bool,
     /// Cached supported voxels from the last full support flood.
     pub support_cache: HashSet<(i32, i32, i32)>,
+    /// Sparse gas. Ambient cells are absent until perturbed.
+    pub gas: crate::gas::GasField,
+    pub compartment: crate::compartment::CompartmentState,
+    pub last_hrr_w: f32,
+    pub peak_overpressure_pa: f32,
+    pub backdraft_event: bool,
+    pub flashover_event: bool,
+    pub inhibit_s: f32,
+    pub foam_cover: f32,
+    pub foam_area_m2: f32,
+    pub slopover_area_m2: f32,
+    /// Oxygen drawn in through openings on the last gas step, kg.
+    pub opening_o2_in_kg: f32,
 }
 
 impl Default for VoxelGrid {
@@ -204,6 +217,17 @@ impl VoxelGrid {
             moisture_ref: HashMap::new(),
             structure_dirty: true,
             support_cache: HashSet::new(),
+            gas: crate::gas::GasField::new(),
+            compartment: crate::compartment::CompartmentState::default(),
+            last_hrr_w: 0.0,
+            peak_overpressure_pa: 0.0,
+            backdraft_event: false,
+            flashover_event: false,
+            inhibit_s: 0.0,
+            foam_cover: 0.0,
+            foam_area_m2: 0.0,
+            slopover_area_m2: 0.0,
+            opening_o2_in_kg: 0.0,
         }
     }
 

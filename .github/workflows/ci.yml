@@ -27,6 +27,8 @@ jobs:
           godot --headless --path demo --script res://fracture.gd
           godot --headless --path demo --script res://authoring.gd
           godot --headless --path demo --script res://demo_run.gd
+          godot --headless --path demo --script res://compartment_test.gd
+          godot --headless --path demo --script res://compartment_demo.gd
           godot --headless --path demo --quit-after 3
 
   windows:

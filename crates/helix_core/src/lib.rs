@@ -7,7 +7,11 @@ pub mod authoring;
 pub mod bench;
 pub mod catalog;
 pub mod char;
+pub mod chemistry;
+pub mod compartment;
 pub mod debris;
+pub mod extinguish;
+pub mod gas;
 pub mod dna;
 pub mod extras;
 pub mod fuel;
@@ -74,5 +78,9 @@ pub use thermal::{
 };
 pub use view::{lod_cell_size, LodRequest, VoxelView};
 pub use wind::WindField;
+pub use chemistry::{chemistry, FuelChemistry, HUGGETT_J_PER_KG_O2};
+pub use compartment::{kawagoe_hrr_w, mqh_delta_t_k, CompartmentReport, WarningSigns};
+pub use extinguish::Agent;
+pub use gas::{GasCell, N_SPECIES};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

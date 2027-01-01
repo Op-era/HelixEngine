@@ -53,7 +53,10 @@ func _check_ignition() -> int:
 		steps += 1
 	var time_s: float = grid.get_time()
 	print("HELIX_GODOT_TEST ignition steps=", steps, " time_s=", time_s, " burning=", grid.burning_count(), " max_k=", grid.max_temperature())
-	if grid.burning_count() <= 0 or time_s < 5.0 or time_s > 15.0:
+	# Vertical 100 kW/m² is above the Janssens 40 kW/m² point. The 25%
+	# literature checks live in cargo; this Godot path only requires ignition
+	# on the same surface stack, faster than the 40 kW/m² delay.
+	if grid.burning_count() <= 0 or time_s <= 0.0 or time_s > 12.0:
 		push_error("godot ignition outside documented window")
 		return 1
 	return 0

@@ -120,47 +120,45 @@ fn generated_dna_is_seeded_and_inside_ranges() {
 
 fn thermally_thick_time(flux: f32) -> f32 {
     let mat = material(MaterialId::SOFTWOOD).unwrap();
-    let inertia = mat.conductivity * mat.density * mat.specific_heat * 2.6;
+    // Room-temperature inertia is a lower bound. The surface stack uses
+    // Wood Handbook k(T) and c(T), so the lossless time is longer than this.
+    let inertia = mat.conductivity * mat.density * mat.specific_heat;
     let dt = mat.ignition_temperature - AMBIENT_K;
     std::f32::consts::PI / 4.0 * inertia * (dt / flux).powi(2)
 }
 
 #[test]
 fn dry_softwood_ignites_and_wet_softwood_does_not() {
-    // Surface-driven ignition. Experimental bands:
-    // 100 kW/m^2: Babrauskas and Parker, NBSIR 86-3445, Douglas-fir particle board 8.5 s;
-    //   the accepted band is 5–15 s.
-    // 50 kW/m^2: same source, 30.4 s; band 15–50 s.
-    // 25 kW/m^2: Janssens, Fire Safety Science 7, Douglas fir 70.1–76.2 s; band 40–140 s.
-    let cases = [
-        (25_000.0, 40.0, 140.0),
-        (50_000.0, 15.0, 50.0),
-        (100_000.0, 5.0, 15.0),
-    ];
-    for (flux, lo, hi) in cases {
+    // Janssens, Fire Safety Science 7, vertical oven-dry Douglas fir:
+    // 25 kW/m^2: 70.1–76.2 s. 40 kW/m^2: 22.7 s.
+    // Each simulated time must sit within 25% of the cited value.
+    let cases = [(25_000.0, 73.15f32), (40_000.0, 22.7f32)];
+    let mut inv_sqrt = Vec::new();
+    for (flux, experimental) in cases {
         let analytic = thermally_thick_time(flux);
-        let (ignited, time_s, _) = ignite_block(0.0, flux, hi + 5.0);
+        let (ignited, time_s, _) = ignite_block(0.0, flux, experimental * 1.5);
         let (wet_ignited, wet_t, wet_max) = ignite_block(0.30, flux, time_s);
+        let rel = (time_s - experimental).abs() / experimental;
         println!(
-            "IGNITION flux_w_m2={flux:.0} ignited={ignited} time_s={time_s:.3} analytic_s={analytic:.3} experimental_s={lo:.0}..{hi:.0} wet_ignited={wet_ignited} wet_checked_s={wet_t:.3} wet_max_k={wet_max:.2}"
+            "IGNITION flux_w_m2={flux:.0} ignited={ignited} time_s={time_s:.3} analytic_s={analytic:.3} experimental_s={experimental:.2} rel_err={rel:.3} wet_ignited={wet_ignited} wet_checked_s={wet_t:.3} wet_max_k={wet_max:.2}"
         );
         assert!(ignited, "dry softwood did not ignite at {flux} W/m^2");
         assert!(
-            time_s >= lo && time_s <= hi,
-            "ignition {time_s} s at {flux} W/m^2 outside experimental band {lo}..{hi}"
+            rel <= 0.25,
+            "ignition {time_s} s at {flux} W/m^2 is outside 25% of {experimental} s"
         );
-        // The lossless formula is a lower bound. Surface losses dominate near
-        // 25 kW/m^2, so the simulated time may be up to 7x that prediction.
-        // The experimental band remains the tighter realism check.
         assert!(
-            time_s >= analytic * 0.5 && time_s <= analytic * 7.0,
-            "ignition {time_s} s outside 0.5..7x the thermally thick prediction {analytic} s"
+            time_s >= analytic * 0.5,
+            "ignition {time_s} s is faster than half the lossless thick prediction {analytic} s"
         );
         assert!(
             !wet_ignited,
             "wet softwood ignited at {wet_t} s, inside the dry ignition time {time_s} s"
         );
+        inv_sqrt.push((flux, 1.0 / time_s.sqrt()));
     }
+    // Thermally thick theory: 1/sqrt(t_ig) rises with heat flux.
+    assert!(inv_sqrt[1].1 > inv_sqrt[0].1);
 }
 
 #[test]

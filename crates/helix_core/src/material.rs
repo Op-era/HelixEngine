@@ -65,6 +65,12 @@ impl MaterialId {
     pub const FRUIT: Self = Self(14);
     /// Air voxel that can hold vapor. Not a solid.
     pub const AIR: Self = Self(15);
+    /// Black PMMA, a cone-calorimeter calibration polymer.
+    pub const PMMA: Self = Self(16);
+    /// Cooking oil. Floats on water; water on hot oil can slop over.
+    pub const OIL: Self = Self(17);
+    /// Gasoline / heptane-class liquid fuel.
+    pub const GASOLINE: Self = Self(18);
 
     pub fn is_plant(self) -> bool {
         matches!(
@@ -119,9 +125,9 @@ pub const MATERIALS: &[Material] = &[
         density: 510.0,
         specific_heat: 1380.0,
         conductivity: 0.12,
-        // Wood Handbook FPL-GTR-282 ch. 18: piloted ignition surface temperatures
-        // commonly fall in 300–400 °C. 300 °C is the low end of that band.
-        ignition_temperature: 573.15,
+        // Janssens, Fire Safety Science 7: Douglas-fir piloted ignition surface
+        // temperature 349–369 °C. The table uses 350 °C.
+        ignition_temperature: 623.15,
         // SFPE / Babrauskas net heat of combustion for wood, about 17.5 MJ/kg.
         heat_of_combustion: 17.5e6,
         // Wood Handbook ch. 4: fiber saturation averages about 30% moisture content.
@@ -433,6 +439,65 @@ pub const MATERIALS: &[Material] = &[
         fracture_strength: 0.0,
         damping: 0.2,
         combustible: false,
+    },
+    Material {
+        id: MaterialId::PMMA,
+        name: "pmma",
+        class: BehaviorClass::Rigid,
+        // Babrauskas, NBSIR 82-2611: black PMMA density 1184 kg/m³.
+        density: 1190.0,
+        specific_heat: 1460.0,
+        conductivity: 0.19,
+        // Piloted ignition of black PMMA is commonly near 300–330 °C.
+        ignition_temperature: 590.15,
+        // Huggett / SFPE: PMMA net heat of combustion about 24.9 MJ/kg.
+        heat_of_combustion: 24.9e6,
+        moisture_capacity: 0.0,
+        bond_along_grain: 70.0e6,
+        bond_across_grain: 70.0e6,
+        youngs_modulus: 3.0e9,
+        yield_strength: 70.0e6,
+        fracture_strength: 70.0e6,
+        damping: 0.04,
+        combustible: true,
+    },
+    Material {
+        id: MaterialId::OIL,
+        name: "oil",
+        class: BehaviorClass::Fluid,
+        density: 910.0,
+        specific_heat: 1970.0,
+        conductivity: 0.17,
+        // Vegetable cooking oil fire point is above the flash point; piloted
+        // ignition of the vapor is represented at the fire point, about 360 °C.
+        ignition_temperature: 633.15,
+        heat_of_combustion: 39.6e6,
+        moisture_capacity: 0.0,
+        bond_along_grain: 0.0,
+        bond_across_grain: 0.0,
+        youngs_modulus: 1.0e5,
+        yield_strength: 0.0,
+        fracture_strength: 0.0,
+        damping: 0.2,
+        combustible: true,
+    },
+    Material {
+        id: MaterialId::GASOLINE,
+        name: "gasoline",
+        class: BehaviorClass::Fluid,
+        density: 740.0,
+        specific_heat: 2220.0,
+        conductivity: 0.12,
+        ignition_temperature: 553.15,
+        heat_of_combustion: 43.7e6,
+        moisture_capacity: 0.0,
+        bond_along_grain: 0.0,
+        bond_across_grain: 0.0,
+        youngs_modulus: 1.0e5,
+        yield_strength: 0.0,
+        fracture_strength: 0.0,
+        damping: 0.2,
+        combustible: true,
     },
 ];
 

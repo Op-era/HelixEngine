@@ -96,6 +96,10 @@ impl VoxelGrid {
         }
 
         self.step_surfaces(dt);
+        if self.gas.enabled {
+            self.step_compartment_fire(dt);
+            self.step_gas(dt);
+        }
         self.advance_burning_char(dt);
         self.step_debris_heat(dt);
         self.step_moisture(dt);
@@ -145,6 +149,8 @@ impl VoxelGrid {
                 flux,
                 ambient,
                 dt,
+                face,
+                self.voxel_size,
             );
             let surface_k = stack.surface_k();
             let skin_moisture = stack.moisture;
@@ -420,7 +426,7 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
                     burning = true;
                 }
                 reaction[i] = reaction_progress(id, t, reaction[i]);
-                if burning && grid.combustion_enabled && fuel > 0.0 {
+                if burning && grid.combustion_enabled && fuel > 0.0 && !grid.gas.enabled {
                     let rate = BURN_RATE_KG_S * (volume / (0.25 * 0.25 * 0.25));
                     let burned = (rate * dt).min(fuel);
                     fuel -= burned;

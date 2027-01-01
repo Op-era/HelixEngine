@@ -376,6 +376,81 @@ impl HelixVoxelGrid {
     fn cantilever_section_capacity(&self, length: i32, y: i32, z: i32) -> f32 {
         self.grid.cantilever_section_capacity(length, y, z)
     }
+
+    #[func]
+    fn set_gas_enabled(&mut self, enabled: bool) {
+        self.grid.gas.enabled = enabled;
+    }
+
+    #[func]
+    fn refresh_compartment(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.refresh_compartment((x, y, z));
+    }
+
+    #[func]
+    fn open_opening(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.open_opening(&[(x, y, z)]);
+    }
+
+    #[func]
+    fn ignite(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.ignite_fuel(x, y, z);
+    }
+
+    #[func]
+    fn apply_agent(&mut self, x: i32, y: i32, z: i32, agent: GString, mass_kg: f32) -> bool {
+        if let Some(kind) = helix_core::Agent::parse(&agent.to_string()) {
+            self.grid.apply_agent(x, y, z, kind, mass_kg);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[func]
+    fn sample_gas(&self, x: i32, y: i32, z: i32) -> VarDictionary {
+        let cell = self.grid.gas_cell(x, y, z);
+        let mut dict = VarDictionary::new();
+        dict.set("temperature", cell.temperature);
+        dict.set("o2", cell.volume_fraction(helix_core::gas::O2));
+        dict.set("co2", cell.volume_fraction(helix_core::gas::CO2));
+        dict.set("co", cell.mass_fraction(helix_core::gas::CO));
+        dict.set("fuel", cell.mass_fraction(helix_core::gas::FUEL));
+        dict.set("soot", cell.mass_fraction(helix_core::gas::SOOT));
+        dict.set("pressure", cell.pressure(self.grid.voxel_volume()));
+        dict
+    }
+
+    #[func]
+    fn compartment_state(&self) -> VarDictionary {
+        let report = &self.grid.compartment.report;
+        let mut dict = VarDictionary::new();
+        dict.set("sealed", report.sealed);
+        dict.set("opening_area_m2", report.opening_area_m2);
+        dict.set("opening_height_m", report.opening_height_m);
+        dict.set("upper_layer_k", report.upper_layer_k);
+        dict.set("floor_flux_w_m2", report.floor_flux_w_m2);
+        dict.set("heat_release_w", report.heat_release_w);
+        dict.set("pressure_pa", report.pressure_pa);
+        dict.set("peak_overpressure_pa", report.peak_overpressure_pa);
+        dict.set("backdraft", report.backdraft);
+        dict.set("flashover", report.flashover);
+        dict.set("o2", report.o2_volume_fraction);
+        dict.set("fuel", report.fuel_mass_fraction);
+        dict.set("kawagoe_w", report.kawagoe_w);
+        dict.set("pulsing_smoke", report.warnings.pulsing_smoke);
+        dict.set("smoke_drawn_in", report.warnings.smoke_drawn_in);
+        dict.set("oily_windows", report.warnings.oily_windows);
+        dict.set("whistling_gaps", report.warnings.whistling_gaps);
+        dict.set("hot_door", report.warnings.hot_door);
+        dict.set("active_gas", self.grid.active_gas_count() as i32);
+        dict
+    }
+
+    #[func]
+    fn heat_release_w(&self) -> f32 {
+        self.grid.last_hrr_w
+    }
 }
 
 impl HelixVoxelGrid {

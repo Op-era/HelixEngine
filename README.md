@@ -61,7 +61,7 @@ A fully melted solid, and liquid or vapor water, report behavior class `fluid`. 
 
 Steel strength and stiffness follow EN 1993-1-2 Table 3.1. At 600 °C the yield-strength factor is 0.47 and the modulus factor is 0.31. Intermediate temperatures are linear interpolations.
 
-Ignition is driven by a thin surface stack on a heated face, not by the lumped voxel temperature. The stack loses heat by convection and radiation and conducts into the bulk. Combustible faces use an apparent ignition inertia of 2.6 times the room-temperature `k ρ c`, so piloted ignition times sit near cone-calorimeter measurements while the bulk conduction test still uses the table conductivity.
+Ignition is driven by a thin surface stack on a heated face, not by the lumped voxel temperature. The stack absorbs `α q` with `α` equal to the surface emissivity, loses heat by free convection and gray-body radiation, and conducts inward. Wood conductivity and heat capacity follow the Wood Handbook temperature laws. The former 2.6 multiplier on room-temperature `k ρ c` was applied to both `k` and `c`, so thermal inertia rose by 6.76 and ignition ran about twice as long as the cone data. That multiplier is gone.
 
 Bond strength between two face neighbors depends on the angle between the bond axis and each voxel's grain. The interpolation is Hankinson's formula:
 
@@ -109,7 +109,7 @@ Sources:
 - Glass: Incropera Table A.3, plate glass (soda lime) at 300 K, 2500 kg/m³, 1.4 W/(m·K), 750 J/(kg·K).
 - Soil and stone: Incropera Table A.3, soil and Barre granite at 300 K.
 - Wood moisture capacity 0.30: USDA Forest Products Laboratory, *Wood Handbook*, FPL-GTR-282 (2021), chapter 4, fiber saturation averages about 30% moisture content. https://research.fs.usda.gov/treesearch/62200
-- Softwood ignition 573.15 K: *Wood Handbook* chapter 18, piloted ignition surface temperatures commonly 300–400 °C. The table uses the low end, 300 °C.
+- Softwood ignition 623.15 K: Janssens, Fire Safety Science 7, Douglas-fir piloted ignition 349–369 °C.
 - Hardwood ignition 623.15 K: Brandforsk review of timber fire safety, critical surface temperature for piloted ignition often cited near 350 °C. https://www.brandforsk.se/wp-content/uploads/2023/11/brandforsk-Timber-buildings_Update_report-4.pdf
 - Wood heat of combustion 17.5 MJ/kg: SFPE / Babrauskas net heat of combustion for wood, about 17.5 MJ/kg.
 - Softwood bonds and modulus: *Wood Handbook* Table 5-3a, Douglas-fir, 12% MC: compression parallel 50,000 kPa, compression perpendicular 6,000 kPa, modulus of elasticity 13,600 MPa. https://research.fs.usda.gov/download/treesearch/62244
@@ -193,7 +193,7 @@ The checked-in `.gdextension` targets Godot 4.4 API compatibility, so the same l
 
 ### GDScript surface
 
-`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`.
+`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`, `set_gas_enabled`, `refresh_compartment`, `open_opening`, `ignite`, `apply_agent`, `sample_gas`, `compartment_state`, `heat_release_w`.
 
 `HelixMaterial`: `register`, `to_tres_text`, `from_tres_text`, `bake_curves_from_samples`, `warnings`, `derived`. Every sim property is an exported SI field, including emissivity, latent moisture heat, fuel geometry, mechanical limits, fracture toughness, ductility class, grain anisotropy, thermal expansion, rate limits, phase temperatures, electrical and magnetic data, ordered temperature bands, and optional 1 K strength/stiffness curves.
 
@@ -333,7 +333,38 @@ Independent checks added with this editor, measured on the development VM:
 | Fuel model 2, 8% moisture, 5 mi/h, not the FM1 calibration | measured 0.3767 m/s; independent Rothermel 0.3991 m/s (5.6%); Anderson 35 ch/h = 0.1956 m/s (92.6%) |
 | Lead round trip | melt 600.65 K; plateau 57.599 s vs 57.675 s, error 0.13% |
 
-The red-oak ignition times are longer than the cone-calorimeter data. The 0.65 mm drying skin and the 2.6 ignition-inertia scale were fitted to Douglas-fir / particle board, not to this oak set. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
+Ignition now uses Wood Handbook `k(T)` and `c(T)`, gray-body absorption, and free convection plus radiation. Measured piloted times, each within 25% of the cited cone value:
+
+| Dataset | Flux | Measured | Reference | Error |
+| --- | --- | --- | --- | --- |
+| Softwood vs Janssens Douglas fir, vertical | 25 kW/m² | 85.0 s | 73.15 s | 16.2% |
+| Softwood vs Janssens Douglas fir, vertical | 40 kW/m² | 22.9 s | 22.7 s | 0.9% |
+| Hardwood vs Babrauskas red oak, horizontal | 25 kW/m² | 191.0 s | 216 s | 11.6% |
+| Hardwood vs Babrauskas red oak, horizontal | 50 kW/m² | 26.2 s | 24.3 s | 7.8% |
+| PMMA vs Babrauskas black PMMA, horizontal | 25 kW/m² | 183.4 s | 161 s | 13.9% |
+| PMMA vs Babrauskas black PMMA, horizontal | 50 kW/m² | 31.5 s | 38 s | 17.2% |
+
+`1/sqrt(t_ig)` rises with heat flux, as thermally thick theory requires.
+
+## Compartment fire core
+
+Ambient air is implicit until a gas cell is perturbed. Stored cells carry O2, N2, CO2, CO, water vapor, fuel vapor, and soot. Combustion heat follows Huggett, 13.1 MJ per kg O2. Flaming stops below 14% O2 by volume. Radiation from the upper layer uses emissivity 0.80 and view factor 0.90.
+
+Measured on the development VM:
+
+| Check | Result |
+| --- | --- |
+| Kawagoe ventilation-limited HRR, A=0.50 m², H=1.0 m | 888.6 kW vs 750 kW, error 18.5% |
+| MQH upper-layer rise | 882.7 K vs 768.1 K, error 14.9% |
+| Flaming below the oxygen limit | O2 9.6%, burning count 0 |
+| NFPA 12 gasoline CO2 design 34% | fire out, residual O2 10.3% |
+| Sealed-room backdraft after the door opens | peak 1174 Pa; Fleischmann reported up to 258 Pa, Gottuk up to 1243 Pa |
+| Water on hot oil / foam | burning area 0.062 → 0.225 m² with water; 1.562 → 1.500 m² with foam |
+| Species mass in a sealed box | relative error 0 |
+| Closed box energy | relative error 0 |
+| 100k-voxel house with gas, debug tick | 5069 ms, budget 8000 ms, 215 active gas cells |
+
+The backdraft overpressure is a vented-deflagration estimate: 0.2% of the released energy divided by room volume. It is not a resolved blast-wave pressure. The Kawagoe check limits oxygen by the doorway inflow the gas step actually moved; it does not insert `1500 A sqrt(H)` into the heat-release calculation. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
 
 ## Pull requests
 
@@ -342,7 +373,8 @@ The red-oak ignition times are longer than the cone-calorimeter data. The 0.65 m
 | A. Foundation | [#1](https://github.com/Op-era/HelixEngine/pull/1) | merged |
 | B. Plant growth | [#2](https://github.com/Op-era/HelixEngine/pull/2) | merged |
 | C. Structural fracture | [#3](https://github.com/Op-era/HelixEngine/pull/3) | merged |
-| D. Material DNA editor | [#4](https://github.com/Op-era/HelixEngine/pull/4) | open |
+| D. Material DNA editor | [#4](https://github.com/Op-era/HelixEngine/pull/4) | merged |
+| E1. Compartment fire core | pending | open |
 
 Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 

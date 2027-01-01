@@ -102,10 +102,12 @@ fn hardwood_ignition_against_red_oak_cone_data() {
             "IGNITION_RED_OAK flux_w_m2={flux:.0} ignited={} measured_s={:.3} experimental_s={experimental:.1} rel_err={rel:.3}",
             result.ignited, result.time_s
         );
-        // Honest report: a large error is allowed. The check only requires that
-        // the real surface-stack sim ran and produced a finite delay or a
-        // measured non-ignition inside the 900 s window.
-        assert!(result.time_s > 0.0 && result.time_s <= 900.0);
+        assert!(result.ignited, "red oak did not ignite at {flux} W/m^2");
+        assert!(
+            rel <= 0.25,
+            "red oak ignition {} s at {flux} W/m^2 is outside 25% of {experimental} s",
+            result.time_s
+        );
     }
 }
 

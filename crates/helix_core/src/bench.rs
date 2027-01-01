@@ -93,11 +93,23 @@ pub fn cantilever_to_failure(id: MaterialId, length: i32, voxel_size: f32) -> Ca
 }
 
 pub fn ignition_delay(id: MaterialId, flux_w_m2: f32, seconds: f32) -> IgnitionResult {
+    // Horizontal cone orientation matches Babrauskas red oak and PMMA.
+    // Softwood benches stay on the vertical face used by Janssens.
+    let face = if id == MaterialId::HARDWOOD || id == MaterialId::PMMA {
+        3
+    } else {
+        0
+    };
+    ignition_delay_on_face(id, flux_w_m2, seconds, face)
+}
+
+/// Face 0 is −X (vertical). Face 3 is +Y (horizontal, cone orientation).
+pub fn ignition_delay_on_face(id: MaterialId, flux_w_m2: f32, seconds: f32, face: u8) -> IgnitionResult {
     let mut grid = VoxelGrid::new(0.05);
     grid.combustion_enabled = true;
     grid.set_material(0, 1, 0, id);
     grid.set_moisture(0, 1, 0, 0.0);
-    grid.add_face_heat(0, 1, 0, 0, flux_w_m2);
+    grid.add_face_heat(0, 1, 0, face, flux_w_m2);
     let dt = 1.0 / grid.sim_hz;
     let steps = (seconds / dt).ceil() as i32;
     for step in 0..steps {
