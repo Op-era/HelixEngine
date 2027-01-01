@@ -19,6 +19,7 @@ pub mod response;
 pub mod species;
 pub mod structure;
 pub mod surface;
+pub mod thermal;
 pub mod view;
 pub mod weather;
 pub mod wind;
@@ -62,6 +63,10 @@ pub use response::{
     latent_fusion, live_class, melt_point, stiffness_retention, strength_retention, Phase,
     ReactionKind, ALUMINUM_MELT_K, FREEZING_K, LATENT_HEAT_FUSION_ALUMINUM,
     LATENT_HEAT_FUSION_WATER, STEEL_MELT_K,
+};
+pub use thermal::{
+    thermal_expansion_coeff, ANNEALED_GLASS_SHOCK_K, GLASS_SOFTENING_K, GLASS_TRANSITION_K,
+    TEMPERED_GLASS_SHOCK_K,
 };
 pub use view::{lod_cell_size, LodRequest, VoxelView};
 pub use wind::WindField;

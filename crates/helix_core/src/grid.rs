@@ -142,6 +142,12 @@ pub struct VoxelGrid {
     pub voxel_offset: HashMap<(i32, i32, i32), [f32; 3]>,
     /// Dissipated plastic work, joules.
     pub plastic_dissipation_j: f32,
+    /// Temperature at which the voxel was stress-free, kelvin.
+    pub thermal_ref: HashMap<(i32, i32, i32), f32>,
+    /// Moisture at which the voxel was stress-free.
+    pub moisture_ref: HashMap<(i32, i32, i32), f32>,
+    /// Structure changed since the last completed fracture rebuild.
+    pub structure_dirty: bool,
 }
 
 impl Default for VoxelGrid {
@@ -180,6 +186,9 @@ impl VoxelGrid {
             bond_plastic: HashMap::new(),
             voxel_offset: HashMap::new(),
             plastic_dissipation_j: 0.0,
+            thermal_ref: HashMap::new(),
+            moisture_ref: HashMap::new(),
+            structure_dirty: true,
         }
     }
 

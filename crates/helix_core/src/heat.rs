@@ -98,6 +98,7 @@ impl VoxelGrid {
         self.step_surfaces(dt);
         self.advance_burning_char(dt);
         self.step_debris_heat(dt);
+        self.step_thermal_mechanics(dt);
         if self.fracture_enabled {
             self.step_fracture();
         }

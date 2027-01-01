@@ -143,6 +143,7 @@ const BUILTIN_RESOURCES: &[&str] = &[
     include_str!("../../../addons/helix_engine/materials/leaf.tres"),
     include_str!("../../../addons/helix_engine/materials/root.tres"),
     include_str!("../../../addons/helix_engine/materials/fruit.tres"),
+    include_str!("../../../addons/helix_engine/materials/tempered_glass.tres"),
 ];
 
 impl Catalog {
@@ -175,8 +176,23 @@ impl Catalog {
             dynamic: Vec::new(),
         };
         for text in BUILTIN_RESOURCES {
-            let (profile, _) = parse_helix_material_tres(text).expect("built-in material resource");
-            cat.insert(profile, None);
+            let (mut profile, material) = parse_helix_material_tres(text).expect("built-in material resource");
+            if profile.id.0 == 0 {
+                let next = cat
+                    .profiles
+                    .iter()
+                    .map(|p| p.id.0)
+                    .max()
+                    .unwrap_or(14)
+                    .saturating_add(1)
+                    .max(32);
+                profile.id = MaterialId(next);
+                let name: &'static str = Box::leak(profile.name.clone().into_boxed_str());
+                let leaked = Box::leak(Box::new(Material { name, id: profile.id, ..material }));
+                cat.insert(profile, Some(leaked));
+            } else {
+                cat.insert(profile, None);
+            }
         }
         cat
     }
