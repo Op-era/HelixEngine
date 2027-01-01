@@ -2,12 +2,12 @@
 
 HelixEngine is a Rust GDExtension for Godot 4.4 and later. It adds a game-agnostic procedural voxel layer: every filled voxel carries DNA that says what it is made of and how it should behave. The first consumer is the voxel firefighter game Controlled Burn, but nothing in this addon depends on that game.
 
-This repository used to be a standalone Rust/`wgpu` sketch with its own window, renderer, and input loop. That code is gone. Godot owns rendering, input, and the scene tree. HelixEngine owns DNA, packed voxels, and the heat simulation.
+This repository used to be a standalone Rust/`wgpu` sketch with its own window, renderer, and input loop. That code is gone. Godot owns rendering, input, the scene tree, and Jolt rigid bodies. HelixEngine owns DNA, packed voxels, heat, plant growth, and structural fracture.
 
 ## Architecture
 
 ```
-crates/helix_core     pure Rust: materials, DNA, chunks, heat, bonds, weather, plant growth
+crates/helix_core     pure Rust: materials, DNA, chunks, heat, bonds, weather, plants, fracture
 crates/helix_gdext    godot-rust (gdext) classes HelixVoxelGrid, HelixPlantGenome, and HelixPlant
 addons/helix_engine   drop-in Godot addon (.gdextension + staged libraries)
 demo/                 small Godot project that loads the addon
@@ -164,6 +164,20 @@ Op-era/Cognition was searched on every branch, tag, commit, and path, including 
 | `water_min`, `water_max` | Water-availability tolerance, 0..1 |
 | `temperature_min_k`, `temperature_max_k` | Temperature tolerance |
 
+## Structural fracture
+
+Load flows through the voxel bond network with a cheap two-pass solver, not a full finite-element model. After each change the solver flood-fills support from ground and anchored voxels, then estimates bond stress by accumulating gravity and applied loads toward those supports. Vertical bonds carry axial load. Horizontal bonds carry a cantilever moment from downstream weight. A bond breaks when that stress exceeds its DNA capacity.
+
+The approximation leaves out shear, torsion, plate action, stiffness-weighted load sharing, connection slip, and large-deflection effects. A redundant frame shares load by neighbour count. Progressive collapse is resolved over a few cascade passes.
+
+Bond capacity starts from Hankinson grain interpolation, then scales by the voxel strength multiplier, temperature retention (EN 1993-1-2 for steel), moisture, remaining uncharred section, and phase. Melted material has no strength. The charred layer of wood has zero strength. Softwood chars at 0.65 mm/min under standard fire exposure (EN 1995-1-2), so 30 minutes gives 19.5 mm.
+
+Unsupported clusters, and clusters whose support bonds fail, detach. Clusters of at least 3 voxels become debris. Smaller fragments are culled. Debris mass is the sum of voxel DNA density times volume. Centre of mass and inertia come from the voxels. Collision uses box decomposition, never a triangle mesh. Fast or small pieces enable CCD. Debris keeps its DNA and stays in the heat and fire step. Plants that snap or topple detach through the same path.
+
+Douglas-fir height still comes from the daily increment `A * vigor / (1 + (age/tau)^p)`. The fitted values are `A = 0.72 m/yr`, `tau = 47.2 yr`, `p = 3.04`. Height is not read from the King table.
+
+The demo enables Jolt, 60 Hz physics, and physics interpolation. A wooden post-and-beam frame chars through and the beam falls. A steel cantilever is heated to 873 K and fails under its tip load.
+
 ## Add the addon to a Godot project
 
 1. Install Rust 1.94 or newer.
@@ -176,7 +190,7 @@ The checked-in `.gdextension` targets Godot 4.4 API compatibility, so the same l
 
 ### GDScript surface
 
-`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`.
+`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`.
 
 `HelixPlantGenome`: `from_species`, `species`, `set_genes`, `environment_stress`.
 
@@ -191,6 +205,8 @@ cargo test -p helix_core --tests -- --nocapture
 bash scripts/build_addon.sh debug
 godot --headless --path demo --script res://proof.gd
 godot --headless --path demo --script res://headless_test.gd
+godot --headless --path demo --script res://fracture.gd
+godot --headless --path demo --script res://demo_run.gd
 godot --headless --path demo --quit-after 3
 ```
 
@@ -229,14 +245,33 @@ Plant growth, measured on the development VM:
 | Check | Result |
 | --- | --- |
 | Cotton first square / flower / open boll at 30 °C | 316.80 / 532.80 / 1195.20 °C-days vs targets 305.56 / 522.22 / 1194.44 from UGA C1244 DD-60s 550 / 940 / 2150 |
-| Douglas-fir height vs King 1966 site index 110 | age 10: 8.054 m vs 8.169 m (1.4%); age 20: 13.998 m vs 16.429 m (14.8%); age 30: 18.500 m vs 23.287 m (20.6%); tolerance 35% |
-| Larsen and Hann 1987 cross-check only | age 10/20/30 relative departure 15.6% / 15.4% / 16.9%; height is not computed from that equation |
+| Douglas-fir height vs King 1966 site index 110 | age 10: 8.249 m vs 8.169 m (1.0%); age 20: 16.257 m vs 16.429 m (1.0%); age 30: 23.467 m vs 23.287 m (0.8%); age 50: 33.813 m vs 33.528 m (0.8%); tolerance 10% |
+| Larsen and Hann 1987 cross-check only | age 10/20/30/50 relative departure 13.6% / 1.8% / 5.4% / 8.1%; height is not computed from that equation |
 | Soft moist vs hard dry cotton roots after 40 days | 0.408 m vs 0.194 m |
-| Firm soil vs saturated mud, 22 m/s | firm stands, mud topples; critical winds 26.01 m/s and 10.10 m/s |
-| Reference fir toppling wind | 32.54 m/s. Nicoll, Gardiner, Peace 2005: 24–28 m/s; ForestGALES examples 19–23 m/s |
+| Firm soil vs saturated mud, 22 m/s | firm stands, mud topples; critical winds 22.28 m/s and 8.65 m/s |
+| Reference fir toppling wind | 27.88 m/s. Nicoll, Gardiner, Peace 2005: 24–28 m/s; ForestGALES examples 19–23 m/s |
 | Dry or cold seed | stays a seed |
 | Same seed, two runs | identical height, root depth, GDD, nodes, leaf area, shoot mass |
-| 8 plants, 20 years | 2.36 s, budget 6.0 s |
+| 8 plants, 20 years | 3.60 s, budget 6.0 s |
+
+Structural fracture, measured on the development VM:
+
+| Check | Result |
+| --- | --- |
+| Softwood cantilever, 8 voxels, 0.05 m, DNA 50.0 MPa | predicted 2604.167 N, measured 2604.167 N, error 0 |
+| Debris mass of a detached 6-voxel cluster | 47.8125 kg, equal to summed voxel mass |
+| Softwood char depth after 30 min standard fire | 19.500 mm vs 19.5 mm |
+| Steel cantilever capacity at 873.15 K | 9791.667 N / 20833.334 N = 0.470 |
+| 100k-voxel house, remove one voxel, rebuild support/fracture | debug 391 ms, budget 750 ms; release 52 ms |
+| Godot fall from 1 m | 0.457 s vs sqrt(2h/g) 0.452 s, error 1.21% |
+
+## Pull requests
+
+| Milestone | PR | Status |
+| --- | --- | --- |
+| A. Foundation | [#1](https://github.com/Op-era/HelixEngine/pull/1) | merged |
+| B. Plant growth | [#2](https://github.com/Op-era/HelixEngine/pull/2) | merged |
+| C. Structural fracture | this milestone | open |
 
 Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 

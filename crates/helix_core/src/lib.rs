@@ -3,6 +3,8 @@
 //! This crate has no Godot dependency. The GDExtension crate wraps [`VoxelGrid`].
 
 pub mod bond;
+pub mod char;
+pub mod debris;
 pub mod dna;
 pub mod extras;
 pub mod grid;
@@ -13,14 +15,24 @@ pub mod noise;
 pub mod plant;
 pub mod response;
 pub mod species;
+pub mod structure;
 pub mod surface;
 pub mod view;
 pub mod weather;
 pub mod wind;
 
 pub use bond::{
-    axial_beam_failure, axial_network_failure, neighbor_bond_strength, three_point_failure,
-    BeamResult, LoadedBeam,
+    axial_beam_failure, axial_network_failure, moisture_strength_factor, neighbor_bond_strength,
+    three_point_failure, voxel_capacity_from_parts, BeamResult, LoadedBeam,
+};
+pub use char::{
+    char_depth_after_minutes, remaining_section_factor, HARDWOOD_CHAR_RATE_M_PER_MIN,
+    SOFTWOOD_CHAR_RATE_M_PER_MIN,
+};
+pub use debris::{DebrisCluster, DEBRIS_MIN_VOXELS};
+pub use structure::{
+    build_house, falling_time_s, AppliedLoad, BondKey, FractureReport, LoadPath, GRAVITY,
+    HOUSE_REBUILD_BUDGET_MS,
 };
 pub use dna::{
     generate_voxel_dna, DnaRanges, RegionId, VoxelDna, AMBIENT_K, BOILING_K,
@@ -34,8 +46,8 @@ pub use material::{
 pub use growth::{sample_environment, FailureMode, Plant, PlantStand};
 pub use plant::{PlantEnvironment, PlantGenome, PlantStress};
 pub use species::{
-    douglas_fir_dbh_m, douglas_fir_height_m, species_biology, PhenologyStage, Phyllotaxis,
-    SpeciesBiology, SpeciesId,
+    douglas_fir_dbh_m, douglas_fir_height_m, species_biology, DouglasFirHeightFit,
+    PhenologyStage, Phyllotaxis, SpeciesBiology, SpeciesId, DOUGLAS_FIR_HEIGHT_FIT,
 };
 pub use weather::{Weather, WeatherKind};
 pub use response::{apply_phase_heat, enthalpy_j, PhaseBody};

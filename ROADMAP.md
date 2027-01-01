@@ -12,7 +12,7 @@ Done. A seed grows from soil hardness, mud, swamp or dry ground, wind, rain, sno
 
 ## C. Structural fracture
 
-Done when: grain-aware voxel bonds break under load and the broken pieces become debris rigid bodies.
+Done. Grain-aware voxel bonds break under an approximate load path, unsupported clusters become Jolt rigid-body debris that keep their DNA and stay in the heat sim, and plants that snap or topple use the same detach path.
 
 ## D. Voxel characters
 

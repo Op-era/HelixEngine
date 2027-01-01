@@ -123,6 +123,19 @@ pub struct VoxelGrid {
     pinned: HashSet<(i32, i32, i32)>,
     /// Living plants growing in this grid. Growth uses a coarse daily step.
     pub plants: crate::growth::PlantStand,
+    /// Anchored voxels that count as structural supports.
+    pub anchors: HashSet<(i32, i32, i32)>,
+    /// Bonds broken by the fracture solver.
+    pub broken_bonds: HashSet<crate::structure::BondKey>,
+    /// External loads applied for the current fracture solve, newtons.
+    pub loads: Vec<crate::structure::AppliedLoad>,
+    /// Detached clusters that keep their DNA and stay in the heat sim.
+    pub debris: Vec<crate::debris::DebrisCluster>,
+    pub next_debris_id: u32,
+    /// When true, `step` also runs support flood-fill and fracture.
+    pub fracture_enabled: bool,
+    /// Gravity load used by the approximate stress pass.
+    pub gravity_enabled: bool,
 }
 
 impl Default for VoxelGrid {
@@ -151,6 +164,13 @@ impl VoxelGrid {
             sleep_delta_k: 0.25,
             pinned: HashSet::new(),
             plants: crate::growth::PlantStand::new(),
+            anchors: HashSet::new(),
+            broken_bonds: HashSet::new(),
+            loads: Vec::new(),
+            debris: Vec::new(),
+            next_debris_id: 1,
+            fracture_enabled: false,
+            gravity_enabled: true,
         }
     }
 
@@ -357,6 +377,7 @@ impl VoxelGrid {
             chunk.sleeping = false;
         }
         self.pinned.remove(&(x, y, z));
+        self.anchors.remove(&(x, y, z));
     }
 
     pub fn set_region(&mut self, x: i32, y: i32, z: i32, region: crate::dna::RegionId) {

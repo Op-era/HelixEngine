@@ -96,6 +96,11 @@ impl VoxelGrid {
         }
 
         self.step_surfaces(dt);
+        self.advance_burning_char(dt);
+        self.step_debris_heat(dt);
+        if self.fracture_enabled {
+            self.step_fracture();
+        }
         self.time_s += dt as f64;
     }
 

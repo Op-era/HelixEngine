@@ -248,6 +248,124 @@ impl HelixVoxelGrid {
         }
         dict
     }
+
+    #[func]
+    fn anchor_voxel(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.anchor_voxel(x, y, z);
+    }
+
+    #[func]
+    fn set_fracture_enabled(&mut self, enabled: bool) {
+        self.grid.set_fracture_enabled(enabled);
+    }
+
+    #[func]
+    fn set_gravity_enabled(&mut self, enabled: bool) {
+        self.grid.set_gravity_enabled(enabled);
+    }
+
+    #[func]
+    fn add_load(&mut self, x: i32, y: i32, z: i32, force: Vector3) {
+        self.grid.add_load(x, y, z, [force.x, force.y, force.z]);
+    }
+
+    #[func]
+    fn clear_loads(&mut self) {
+        self.grid.clear_loads();
+    }
+
+    #[func]
+    fn clear_voxel(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.clear_voxel(x, y, z);
+    }
+
+    #[func]
+    fn apply_standard_fire(&mut self, minutes: f32) {
+        self.grid.apply_standard_fire_exposure(minutes);
+    }
+
+    #[func]
+    fn apply_standard_fire_at(&mut self, x: i32, y: i32, z: i32, minutes: f32) {
+        self.grid.apply_standard_fire_minutes(x, y, z, minutes);
+    }
+
+    #[func]
+    fn char_depth(&self, x: i32, y: i32, z: i32) -> f32 {
+        self.grid.char_depth(x, y, z)
+    }
+
+    #[func]
+    fn step_fracture(&mut self) -> VarDictionary {
+        let report = self.grid.step_fracture();
+        let mut dict = VarDictionary::new();
+        dict.set("broken_bonds", report.broken_bonds as i32);
+        dict.set("culled_voxels", report.culled_voxels as i32);
+        dict.set("supported_voxels", report.supported_voxels as i32);
+        dict.set("elapsed_ms", report.elapsed_ms);
+        dict.set("debris_count", self.grid.debris.len() as i32);
+        dict
+    }
+
+    #[func]
+    fn debris_count(&self) -> i32 {
+        self.grid.debris.len() as i32
+    }
+
+    #[func]
+    fn debris_state(&self, index: i32) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        let Some(cluster) = self.grid.debris.get(index.max(0) as usize) else {
+            dict.set("found", false);
+            return dict;
+        };
+        dict.set("found", true);
+        dict.set("id", cluster.id as i32);
+        dict.set("mass_kg", cluster.mass_kg);
+        dict.set("voxel_count", cluster.voxel_count() as i32);
+        dict.set("burning", cluster.burning_count() as i32);
+        dict.set("ccd", cluster.ccd);
+        dict.set(
+            "com",
+            Vector3::new(cluster.com[0], cluster.com[1], cluster.com[2]),
+        );
+        dict.set(
+            "inertia",
+            Vector3::new(
+                cluster.inertia[0][0],
+                cluster.inertia[1][1],
+                cluster.inertia[2][2],
+            ),
+        );
+        let mut boxes = VarArray::new();
+        for piece in &cluster.boxes {
+            let mut b = VarDictionary::new();
+            b.set("min", Vector3::new(piece.min[0], piece.min[1], piece.min[2]));
+            b.set("max", Vector3::new(piece.max[0], piece.max[1], piece.max[2]));
+            boxes.push(&b.to_variant());
+        }
+        dict.set("boxes", &boxes.to_variant());
+        let mut hull = PackedVector3Array::new();
+        for p in &cluster.hull {
+            hull.push(Vector3::new(p[0], p[1], p[2]));
+        }
+        dict.set("hull", &hull.to_variant());
+        let mut voxels = VarArray::new();
+        for v in &cluster.voxels {
+            voxels.push(&Vector3i::new(v.world[0], v.world[1], v.world[2]).to_variant());
+        }
+        dict.set("voxels", &voxels.to_variant());
+        dict
+    }
+
+    #[func]
+    fn cantilever_failure_load(&mut self, length: i32, y: i32, z: i32) -> f32 {
+        self.grid.cantilever_failure_load(length, y, z)
+    }
+
+    #[func]
+    fn cantilever_section_capacity(&self, length: i32, y: i32, z: i32) -> f32 {
+        self.grid.cantilever_section_capacity(length, y, z)
+    }
 }
 
 impl HelixVoxelGrid {
