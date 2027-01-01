@@ -118,7 +118,7 @@ pub struct FaceHeat {
     pub flux: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct VoxelGrid {
     pub voxel_size: f32,
     pub sim_hz: f32,
@@ -175,6 +175,11 @@ pub struct VoxelGrid {
     pub slopover_area_m2: f32,
     /// Oxygen drawn in through openings on the last gas step, kg.
     pub opening_o2_in_kg: f32,
+    /// Burning or smoldering voxels. Combustion walks this list, not the house.
+    pub burning_voxels: HashSet<(i32, i32, i32)>,
+    /// Sim tick counter used to run moisture and thermal mechanics at 5 Hz.
+    pub tick_index: u32,
+    pub bounds_cache: std::sync::Mutex<Option<Option<([i32; 3], [i32; 3])>>>,
 }
 
 impl Default for VoxelGrid {
@@ -228,6 +233,9 @@ impl VoxelGrid {
             foam_area_m2: 0.0,
             slopover_area_m2: 0.0,
             opening_o2_in_kg: 0.0,
+            burning_voxels: HashSet::new(),
+            tick_index: 0,
+            bounds_cache: std::sync::Mutex::new(None),
         }
     }
 
@@ -288,6 +296,14 @@ impl VoxelGrid {
         }
         chunk.flags[index] = flags;
         chunk.sleeping = false;
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = None;
+        }
+        if dna.burning {
+            self.burning_voxels.insert((x, y, z));
+        } else {
+            self.burning_voxels.remove(&(x, y, z));
+        }
     }
 
     pub fn get_material(&self, x: i32, y: i32, z: i32) -> MaterialId {
@@ -438,6 +454,10 @@ impl VoxelGrid {
         }
         self.pinned.remove(&(x, y, z));
         self.anchors.remove(&(x, y, z));
+        self.burning_voxels.remove(&(x, y, z));
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = None;
+        }
     }
 
     pub fn set_region(&mut self, x: i32, y: i32, z: i32, region: crate::dna::RegionId) {
@@ -556,7 +576,42 @@ impl VoxelGrid {
             .and_then(|c| c.extras.vector(channel, index))
     }
 
+    /// Bounds of occupied chunks, expanded to the chunk faces. Cheap enough
+    /// to call from the gas halo without scanning every voxel.
+    pub fn chunk_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        let mut any = false;
+        for coord in self.chunks.keys() {
+            any = true;
+            min[0] = min[0].min(coord.x * CHUNK_SIZE);
+            min[1] = min[1].min(coord.y * CHUNK_SIZE);
+            min[2] = min[2].min(coord.z * CHUNK_SIZE);
+            max[0] = max[0].max(coord.x * CHUNK_SIZE + CHUNK_SIZE - 1);
+            max[1] = max[1].max(coord.y * CHUNK_SIZE + CHUNK_SIZE - 1);
+            max[2] = max[2].max(coord.z * CHUNK_SIZE + CHUNK_SIZE - 1);
+        }
+        if any {
+            Some((min, max))
+        } else {
+            None
+        }
+    }
+
     pub fn occupied_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
+        if let Ok(cache) = self.bounds_cache.lock() {
+            if let Some(cached) = *cache {
+                return cached;
+            }
+        }
+        let computed = self.scan_occupied_bounds();
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = Some(computed);
+        }
+        computed
+    }
+
+    fn scan_occupied_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
         let mut any = false;

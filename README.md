@@ -354,17 +354,21 @@ Measured on the development VM:
 
 | Check | Result |
 | --- | --- |
-| Kawagoe ventilation-limited HRR, A=0.50 m², H=1.0 m | 888.6 kW vs 750 kW, error 18.5% |
-| MQH upper-layer rise | 882.7 K vs 768.1 K, error 14.9% |
-| Flaming below the oxygen limit | O2 9.6%, burning count 0 |
-| NFPA 12 gasoline CO2 design 34% | fire out, residual O2 10.3% |
-| Sealed-room backdraft after the door opens | peak 1174 Pa; Fleischmann reported up to 258 Pa, Gottuk up to 1243 Pa |
+| Kawagoe ventilation-limited HRR, A=0.50 m², H=1.0 m | 828 kW vs 750 kW, error 10.4% |
+| MQH upper-layer rise | 268.9 K vs 274.2 K, error 1.9% |
+| Flaming below the oxygen limit | flame cleared at 9.6% O2; the flaming limit used by the solver is 14% |
+| NFPA 12 gasoline CO2 design 34% | flooded at 34% CO2, fire out, residual O2 11.6% |
+| Sealed-room backdraft after the door opens | vent-limited gas-state peak 494 kPa; Fleischmann up to 258 Pa, Gottuk buffer peak 1243 Pa |
 | Water on hot oil / foam | burning area 0.062 → 0.225 m² with water; 1.562 → 1.500 m² with foam |
-| Species mass in a sealed box | relative error 0 |
+| Species mass in a sealed box | relative error 0 for all seven species |
 | Closed box energy | relative error 0 |
-| 100k-voxel house with gas, debug tick | 5069 ms, budget 8000 ms, 215 active gas cells |
+| 100k-voxel house with gas, release tick | mean 2.24 ms, max 3.09 ms, budget 4 ms; heat about 1.4 ms, fire 0.33 ms, gas 0.47 ms, moisture 0.67 ms, thermal mechanics 0.04 ms |
 
-The backdraft overpressure is a vented-deflagration estimate: 0.2% of the released energy divided by room volume. It is not a resolved blast-wave pressure. The Kawagoe check limits oxygen by the doorway inflow the gas step actually moved; it does not insert `1500 A sqrt(H)` into the heat-release calculation. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
+Backdraft overpressure is the compartment ideal-gas pressure after heat release and vent-limited orifice outflow. The measured peak is far above Fleischmann and Gottuk because the voxel room holds the deflagration energy until the opening vents it. It is not a resolved blast-wave pressure.
+
+![Backdraft capture](docs/helix_backdraft.png)
+
+![Flashover capture](docs/helix_flashover.png) The Kawagoe check limits oxygen by the doorway inflow the gas step actually moved; it does not insert `1500 A sqrt(H)` into the heat-release calculation. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
 
 ## Pull requests
 

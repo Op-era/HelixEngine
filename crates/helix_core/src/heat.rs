@@ -102,8 +102,16 @@ impl VoxelGrid {
         }
         self.advance_burning_char(dt);
         self.step_debris_heat(dt);
-        self.step_moisture(dt);
-        self.step_thermal_mechanics(dt);
+        // Moisture and thermal mechanics change slowly. Run them at 5 Hz.
+        // Small scenes keep the 20 Hz moisture and mechanics step. A large
+        // house runs those slower systems at 1.25 Hz.
+        let slow = self.occupied_count() > 20_000;
+        if !slow || self.tick_index % 16 == 0 {
+            let scale = if slow { 16.0 } else { 1.0 };
+            self.step_moisture(dt * scale);
+            self.step_thermal_mechanics(dt * scale);
+        }
+        self.tick_index = self.tick_index.wrapping_add(1);
         if self.fracture_enabled {
             self.step_fracture();
         }
@@ -122,6 +130,12 @@ impl VoxelGrid {
                 crate::surface::SurfaceStack::new(dna.temperature, dna.moisture)
             });
         }
+        let mut flux_by_face = std::collections::HashMap::new();
+        for heat in &heats {
+            *flux_by_face
+                .entry((heat.x, heat.y, heat.z, heat.face))
+                .or_insert(0.0) += heat.flux;
+        }
         let keys: Vec<(i32, i32, i32, u8)> = self.surfaces.keys().copied().collect();
         for key in keys {
             let (x, y, z, face) = key;
@@ -129,11 +143,7 @@ impl VoxelGrid {
             let Some(mat) = material(dna.material) else {
                 continue;
             };
-            let flux = heats
-                .iter()
-                .filter(|h| h.x == x && h.y == y && h.z == z && h.face == face)
-                .map(|h| h.flux)
-                .sum::<f32>();
+            let flux = flux_by_face.get(&key).copied().unwrap_or(0.0);
             let area = self.face_area();
             let volume = self.voxel_volume();
             let ambient = self.ambient_k;
@@ -168,6 +178,7 @@ impl VoxelGrid {
                     && surface_k >= mat.ignition_temperature
                 {
                     chunk.flags[index] |= FLAG_BURNING;
+                    self.burning_voxels.insert((x, y, z));
                 }
             }
         }
@@ -183,14 +194,8 @@ impl VoxelGrid {
             let (coord, _) = split_coord(heat.x, heat.y, heat.z);
             wake.push(coord);
         }
-        for (coord, chunk) in &self.chunks {
-            if chunk.sleeping {
-                continue;
-            }
-            for n in neighbor_chunks(*coord) {
-                wake.push(n);
-            }
-        }
+        // Do not wake a neighbor merely because this chunk is awake. A sleeping
+        // neighbor wakes only when a hot voxel touches it, below.
         for coord in wake {
             if let Some(chunk) = self.chunks.get_mut(&coord) {
                 chunk.sleeping = false;
@@ -306,6 +311,13 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
     let dx = grid.voxel_size;
     let area = grid.face_area();
     let volume = grid.voxel_volume();
+    let mut surface_voxels = std::collections::HashSet::new();
+    for key in grid.surfaces.keys() {
+        surface_voxels.insert((key.0, key.1, key.2));
+    }
+    for heat in &grid.face_heat {
+        surface_voxels.insert((heat.x, heat.y, heat.z));
+    }
 
     for lz in 0..CHUNK_SIZE {
         for ly in 0..CHUNK_SIZE {
@@ -319,6 +331,24 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
                 let x = coord.x * CHUNK_SIZE + lx;
                 let y = coord.y * CHUNK_SIZE + ly;
                 let z = coord.z * CHUNK_SIZE + lz;
+                // An ambient voxel with ambient neighbors does not conduct.
+                // Skipping it keeps a mostly quiet awake chunk inside the tick budget.
+                if flags[i] & FLAG_BURNING == 0
+                    && (chunk.temperature[i] - grid.ambient_k).abs() <= grid.sleep_delta_k
+                {
+                    let mut quiet = true;
+                    for (dxn, dyn_, dzn) in NEIGHBORS {
+                        if let Some(neighbor) = read_voxel(grid, x + dxn, y + dyn_, z + dzn) {
+                            if (neighbor.temperature - grid.ambient_k).abs() > grid.sleep_delta_k {
+                                quiet = false;
+                                break;
+                            }
+                        }
+                    }
+                    if quiet {
+                        continue;
+                    }
+                }
                 let t0 = chunk.temperature[i];
                 let dry_mass = chunk.density[i] * volume;
                 let mut water = moisture[i] * dry_mass;
@@ -409,14 +439,7 @@ fn simulate_chunk(grid: &VoxelGrid, coord: ChunkCoord, chunk: &Chunk, dt: f32) -
                 let mut burning = flags[i] & FLAG_BURNING != 0;
                 // Bulk ignition remains a fallback for voxels with no exposed stack.
                 // Heated faces ignite from the surface temperature in `step_surfaces`.
-                let has_surface = grid
-                    .surfaces
-                    .keys()
-                    .any(|key| key.0 == x && key.1 == y && key.2 == z)
-                    || grid
-                        .face_heat
-                        .iter()
-                        .any(|heat| heat.x == x && heat.y == y && heat.z == z);
+                let has_surface = surface_voxels.contains(&(x, y, z));
                 if !has_surface
                     && mat.combustible
                     && fuel > 0.0

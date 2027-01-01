@@ -108,8 +108,8 @@ impl VoxelGrid {
             return;
         }
         let minutes = dt_s / 60.0;
-        let voxels = self.occupied_voxels();
-        for [x, y, z] in voxels {
+        let burning: Vec<(i32, i32, i32)> = self.burning_voxels.iter().copied().collect();
+        for (x, y, z) in burning {
             let dna = self.sample_dna(x, y, z);
             if dna.burning && is_charring_wood(dna.material) {
                 self.apply_standard_fire_minutes(x, y, z, minutes);

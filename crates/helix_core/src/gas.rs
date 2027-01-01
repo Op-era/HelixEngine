@@ -130,7 +130,7 @@ impl VoxelGrid {
     /// Gas is simulated only inside the occupied bounding box plus a one-voxel
     /// halo. The far field stays implicit ambient air.
     pub fn in_gas_halo(&self, x: i32, y: i32, z: i32) -> bool {
-        let Some((min, max)) = self.occupied_bounds() else {
+        let Some((min, max)) = self.chunk_bounds() else {
             return false;
         };
         x >= min[0] - 1
@@ -259,11 +259,7 @@ impl VoxelGrid {
 
     fn activate_gas_neighborhood(&mut self) {
         let mut seeds: Vec<(i32, i32, i32)> = self.gas.cells.keys().copied().collect();
-        for [x, y, z] in self.occupied_voxels() {
-            if self.sample_dna(x, y, z).burning {
-                seeds.push((x, y, z));
-            }
-        }
+        seeds.extend(self.burning_voxels.iter().copied());
         for (x, y, z) in seeds {
             for (dx, dy, dz) in NEIGHBORS {
                 let nx = x + dx;

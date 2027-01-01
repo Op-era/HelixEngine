@@ -12,6 +12,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Core tests
         run: cargo test -p helix_core --tests -- --nocapture
+      - name: Release house tick budget
+        run: cargo test -p helix_core --release --test compartment burning_house_gas_stays_inside_tick_budget -- --nocapture
       - name: Build extension
         run: bash scripts/build_addon.sh debug
       - name: Install Godot 4.4

@@ -66,6 +66,7 @@ impl VoxelGrid {
         if let Some(chunk) = self.chunks.get_mut(&coord) {
             if chunk.fuel_mass[index] > 0.0 {
                 chunk.flags[index] |= crate::grid::FLAG_BURNING;
+                self.burning_voxels.insert((x, y, z));
             }
         }
     }

@@ -56,11 +56,14 @@ impl VoxelGrid {
     /// Boil, dry inward from exposed faces, evaporate below boiling, and
     /// move vapor into neighboring air.
     pub fn step_moisture(&mut self, dt: f32) {
-        let voxels = self.occupied_voxels();
+        let voxels = self.awake_voxels();
         let mut exports: Vec<(i32, i32, i32, f32)> = Vec::new();
         for [x, y, z] in voxels {
             let id = self.get_material(x, y, z);
             if id == MaterialId::EMPTY || id == MaterialId::AIR || id == MaterialId::WATER {
+                continue;
+            }
+            if self.moisture(x, y, z) <= 0.0 {
                 continue;
             }
             let Some(mat) = material(id) else { continue };

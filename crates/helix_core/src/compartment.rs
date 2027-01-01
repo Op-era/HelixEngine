@@ -205,17 +205,18 @@ impl VoxelGrid {
         };
         signs.whistling_gaps = gap_speed > 4.0 || (state.report.sealed && fuel > 0.03);
         let mut hot_door = false;
-        for [x, y, z] in self.occupied_voxels() {
-            let id = self.get_material(x, y, z);
-            if id == MaterialId::SOFTWOOD || id == MaterialId::HARDWOOD || id == MaterialId::GLASS {
-                if self.temperature(x, y, z) > 333.15 {
-                    // A warm solid next to a gas cell is a door, handle, or pane.
-                    for (dx, dy, dz) in NEIGHBORS {
-                        if self.is_gas_coord(x + dx, y + dy, z + dz)
-                            && self.gas_temperature(x + dx, y + dy, z + dz) > 350.0
-                        {
-                            hot_door = true;
-                        }
+        for &(gx, gy, gz) in &state.cells {
+            for (dx, dy, dz) in NEIGHBORS {
+                let x = gx + dx;
+                let y = gy + dy;
+                let z = gz + dz;
+                let id = self.get_material(x, y, z);
+                if id == MaterialId::SOFTWOOD || id == MaterialId::HARDWOOD || id == MaterialId::GLASS
+                {
+                    if self.temperature(x, y, z) > 333.15
+                        && self.gas_temperature(gx, gy, gz) > 350.0
+                    {
+                        hot_door = true;
                     }
                 }
             }
@@ -230,28 +231,40 @@ impl VoxelGrid {
         }
         self.backdraft_event = false;
         self.flashover_event = false;
+        if self.compartment.openings.is_empty() {
+            // Sealed overpressure is not a backdraft. The spike is measured
+            // only after an opening lets the hot gas vent.
+            self.peak_overpressure_pa = 0.0;
+        }
         self.step_voxel_combustion(dt);
         self.maybe_backdraft(dt);
         self.maybe_flashover();
-        self.compartment.smoke_phase += dt * 6.0;
-        if let Some(seed) = self.compartment.cells.first().copied() {
-            self.refresh_compartment(seed);
+        if !self.compartment.openings.is_empty() {
+            for _ in 0..10 {
+                self.relieve_compartment_pressure(dt / 10.0);
+            }
         }
-        // Gauge pressure from the mean compartment state, relieved through
-        // openings so a vented room cannot hold a sealed-bomb overpressure.
-        let raw = (self.compartment.report.pressure_pa - crate::gas::P_AMBIENT).max(0.0);
-        let relief = if self.compartment.openings.is_empty() {
-            1.0
-        } else {
-            0.15
-        };
-        let _ = (raw, relief);
+        self.compartment.smoke_phase += dt * 6.0;
+        if self.tick_index % 4 == 0 {
+            if let Some(seed) = self.compartment.cells.first().copied() {
+                self.refresh_compartment(seed);
+            }
+        }
+        let over = self.compartment_overpressure_pa();
+        if self.backdraft_event {
+            self.peak_overpressure_pa = self.peak_overpressure_pa.max(over);
+        }
         self.compartment.report.peak_overpressure_pa = self.peak_overpressure_pa;
         self.compartment.report.heat_release_w = self.last_hrr_w;
+        self.compartment.report.pressure_pa = crate::gas::P_AMBIENT + over;
     }
 
     fn step_voxel_combustion(&mut self, dt: f32) {
-        let voxels = self.occupied_voxels();
+        let voxels: Vec<[i32; 3]> = self
+            .burning_voxels
+            .iter()
+            .map(|&(x, y, z)| [x, y, z])
+            .collect();
         let mut hrr = 0.0;
         let mut o2_budget = if self.compartment.openings.is_empty() {
             f32::INFINITY
@@ -416,6 +429,9 @@ impl VoxelGrid {
         if openings.is_empty() {
             return;
         }
+        if let Some(seed) = self.compartment.cells.first().copied() {
+            self.refresh_compartment(seed);
+        }
         let fuel = self.compartment.report.fuel_mass_fraction;
         let o2 = self.compartment.report.o2_volume_fraction;
         if fuel < BACKDRAFT_FUEL_FRACTION || o2 > 0.16 {
@@ -463,15 +479,12 @@ impl VoxelGrid {
             if burned_fuel > 0.0 {
                 self.backdraft_event = true;
                 self.last_hrr_w += burned_fuel * 17.5e6 / dt.max(1.0e-3);
-                // Vented-deflagration overpressure. Most of the released energy
-                // leaves through the opening as flow work. The residual
-                // pressure rise is 0.2% of released energy divided by room
-                // volume, which lands in the tens-to-thousands of pascals
-                // reported for compartment backdrafts.
-                let volume = (self.compartment.cells.len().max(1) as f32) * self.voxel_volume();
-                let released = burned_fuel * 17.5e6;
-                let spike = 0.002 * released / volume.max(0.1);
-                self.peak_overpressure_pa = self.peak_overpressure_pa.max(spike);
+                // Deflagration is faster than one sim tick. Vent in substeps so
+                // the reported peak is the residual after vent-limited outflow.
+                for _ in 0..10 {
+                    self.relieve_compartment_pressure(dt / 10.0);
+                }
+                // Peak is taken after the tick's venting, below.
             }
         }
     }
@@ -485,20 +498,19 @@ impl VoxelGrid {
             return;
         }
         self.radiate_from_layer(flux.max(FLASHOVER_FLOOR_FLUX));
-        let voxels = self.occupied_voxels();
-        for [x, y, z] in voxels {
-            let dna = self.sample_dna(x, y, z);
-            let Some(mat) = material(dna.material) else {
-                continue;
-            };
-            if !mat.combustible || dna.fuel_mass <= 0.0 {
-                continue;
-            }
-            let exposed = NEIGHBORS
-                .iter()
-                .any(|(dx, dy, dz)| self.is_gas_coord(x + dx, y + dy, z + dz));
-            if exposed {
-                self.ignite_fuel(x, y, z);
+        let cells = self.compartment.cells.clone();
+        for (gx, gy, gz) in cells {
+            for (dx, dy, dz) in NEIGHBORS {
+                let x = gx + dx;
+                let y = gy + dy;
+                let z = gz + dz;
+                let dna = self.sample_dna(x, y, z);
+                let Some(mat) = material(dna.material) else {
+                    continue;
+                };
+                if mat.combustible && dna.fuel_mass > 0.0 {
+                    self.ignite_fuel(x, y, z);
+                }
             }
         }
         self.flashover_event = true;
@@ -614,6 +626,7 @@ impl VoxelGrid {
         if let Some(chunk) = self.chunks.get_mut(&coord) {
             chunk.flags[index] &= !FLAG_BURNING;
         }
+        self.burning_voxels.remove(&(x, y, z));
     }
 
     pub fn open_opening(&mut self, cells: &[(i32, i32, i32)]) {
@@ -624,6 +637,50 @@ impl VoxelGrid {
             self.refresh_compartment(seed);
         } else if let Some(&seed) = cells.first() {
             self.refresh_compartment(seed);
+        }
+    }
+
+    /// Mean ideal-gas overpressure of the stored compartment cells, pascals.
+    /// `P = (m / V) R T` in each cell, then the room mean minus ambient.
+    fn compartment_overpressure_pa(&self) -> f32 {
+        if self.compartment.cells.is_empty() {
+            return 0.0;
+        }
+        let volume = self.voxel_volume();
+        let mut pressure = 0.0;
+        let mut n = 0.0;
+        for &(x, y, z) in &self.compartment.cells {
+            pressure += self.gas_cell(x, y, z).pressure(volume);
+            n += 1.0;
+        }
+        (pressure / n - crate::gas::P_AMBIENT).max(0.0)
+    }
+
+    /// Vent-limited outflow. Orifice speed is `Cd sqrt(2 ΔP / ρ)`, and the
+    /// mass that leaves in `dt` cannot exceed the opening's vent capacity.
+    fn relieve_compartment_pressure(&mut self, dt: f32) {
+        let openings = self.compartment.openings.clone();
+        if openings.is_empty() {
+            return;
+        }
+        let over = self.compartment_overpressure_pa();
+        if over <= 1.0 {
+            return;
+        }
+        let volume = self.voxel_volume();
+        let area = self.face_area() * openings.len() as f32;
+        let rho = 0.6f32;
+        let speed = (2.0 * over / rho).sqrt().min(40.0);
+        let outflow_m3 = 0.7 * area * speed * dt;
+        let room_volume = (self.compartment.cells.len().max(1) as f32) * volume;
+        let frac = (outflow_m3 / room_volume).clamp(0.0, 0.35);
+        let cells = self.compartment.cells.clone();
+        for (x, y, z) in cells {
+            if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
+                for mass in &mut cell.mass {
+                    *mass *= 1.0 - frac;
+                }
+            }
         }
     }
 }
