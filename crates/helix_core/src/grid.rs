@@ -160,6 +160,8 @@ pub struct VoxelGrid {
     pub moisture_ref: HashMap<(i32, i32, i32), f32>,
     /// Structure changed since the last completed fracture rebuild.
     pub structure_dirty: bool,
+    /// Cached supported voxels from the last full support flood.
+    pub support_cache: HashSet<(i32, i32, i32)>,
 }
 
 impl Default for VoxelGrid {
@@ -201,6 +203,7 @@ impl VoxelGrid {
             thermal_ref: HashMap::new(),
             moisture_ref: HashMap::new(),
             structure_dirty: true,
+            support_cache: HashSet::new(),
         }
     }
 

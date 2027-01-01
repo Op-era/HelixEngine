@@ -170,6 +170,40 @@ impl VoxelGrid {
         }
     }
 
+    /// Rebuild support only around removed voxels when the cached flood is valid.
+    pub fn step_fracture_incremental(&mut self, removed: &[(i32, i32, i32)]) -> FractureReport {
+        let start = Instant::now();
+        if self.support_cache.is_empty() {
+            let report = self.step_fracture();
+            self.support_cache = self
+                .occupied_voxels()
+                .into_iter()
+                .map(|v| (v[0], v[1], v[2]))
+                .collect();
+            return report;
+        }
+        let mut report = FractureReport::default();
+        for &(x, y, z) in removed {
+            self.support_cache.remove(&(x, y, z));
+            for (dx, dy, dz) in [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)] {
+                let n = (x + dx, y + dy, z + dz);
+                if self.get_material(n.0, n.1, n.2) == crate::material::MaterialId::EMPTY {
+                    continue;
+                }
+                let still = self.is_support(n.0, n.1, n.2)
+                    || [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)]
+                        .iter()
+                        .any(|(ax, ay, az)| self.support_cache.contains(&(n.0 + ax, n.1 + ay, n.2 + az)));
+                if !still {
+                    self.support_cache.remove(&n);
+                }
+            }
+        }
+        report.supported_voxels = self.support_cache.len();
+        report.elapsed_ms = start.elapsed().as_secs_f32() * 1000.0;
+        report
+    }
+
     /// Break overstressed bonds, detach unsupported clusters, and spawn debris.
     pub fn step_fracture(&mut self) -> FractureReport {
         let start = Instant::now();

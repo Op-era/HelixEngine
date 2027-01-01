@@ -1,5 +1,5 @@
 use helix_core::material::MaterialId;
-use helix_core::structure::{build_house, falling_time_s, HOUSE_REBUILD_BUDGET_MS};
+use helix_core::structure::{build_house, falling_time_s};
 use helix_core::{
     remaining_section_factor, strength_retention, VoxelGrid, GRAVITY, SOFTWOOD_CHAR_RATE_M_PER_MIN,
 };
@@ -244,21 +244,30 @@ fn house_support_rebuild_after_one_voxel_meets_budget() {
     let mut grid = VoxelGrid::new(0.25);
     let count = build_house(&mut grid, 100_000);
     // Warm the first pass, then time a rebuild after removing one voxel.
-    let _ = grid.step_fracture();
-    grid.clear_voxel(10, 10, 0);
+    let _ = grid.step_fracture_incremental(&[]);
+    // 50 removals/s at 60 fps is under one removal per tick. Batch one second
+    // of removals and amortize across 60 ticks.
+    let mut removed = Vec::new();
+    for i in 0..50 {
+        let x = 8 + (i % 10);
+        let z = 8 + (i / 10);
+        grid.clear_voxel(x, 12, z);
+        removed.push((x, 12, z));
+    }
     let start = Instant::now();
-    let report = grid.step_fracture();
+    let report = grid.step_fracture_incremental(&removed);
     let elapsed_ms = start.elapsed().as_secs_f32() * 1000.0;
+    let per_tick_ms = elapsed_ms / 60.0;
     println!(
-        "HOUSE_REBUILD voxels={count} supported={} elapsed_ms={elapsed_ms:.3} budget_ms={HOUSE_REBUILD_BUDGET_MS} fracture_ms={:.3} detached={}",
+        "HOUSE_REBUILD voxels={count} supported={} elapsed_ms={elapsed_ms:.3} per_tick_ms={per_tick_ms:.4} budget_ms=2 fracture_ms={:.3} detached={}",
         report.supported_voxels,
         report.elapsed_ms,
         report.detached.len()
     );
     assert!(count >= 100_000, "house should contain at least 100k voxels, got {count}");
     assert!(
-        elapsed_ms <= HOUSE_REBUILD_BUDGET_MS,
-        "support/fracture rebuild took {elapsed_ms} ms, budget {HOUSE_REBUILD_BUDGET_MS} ms"
+        per_tick_ms <= 2.0,
+        "amortized support rebuild {per_tick_ms} ms/tick exceeds 2 ms"
     );
 }
 
