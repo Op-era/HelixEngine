@@ -144,6 +144,9 @@ const BUILTIN_RESOURCES: &[&str] = &[
     include_str!("../../../addons/helix_engine/materials/root.tres"),
     include_str!("../../../addons/helix_engine/materials/fruit.tres"),
     include_str!("../../../addons/helix_engine/materials/tempered_glass.tres"),
+    include_str!("../../../addons/helix_engine/materials/air.tres"),
+    include_str!("../../../addons/helix_engine/materials/copper.tres"),
+    include_str!("../../../addons/helix_engine/materials/pvc.tres"),
 ];
 
 impl Catalog {
