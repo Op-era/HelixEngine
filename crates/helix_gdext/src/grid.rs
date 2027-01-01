@@ -393,6 +393,20 @@ impl HelixVoxelGrid {
     }
 
     #[func]
+    fn add_fuel_vapor(&mut self, x: i32, y: i32, z: i32, kg: f32, temperature: f32) {
+        self.grid.ensure_gas(x, y, z);
+        if let Some(cell) = self.grid.gas.cells.get_mut(&(x, y, z)) {
+            let take = kg.max(0.0);
+            let n2 = cell.mass[helix_core::gas::N2].min(take * 0.77);
+            let o2 = cell.mass[helix_core::gas::O2].min(take * 0.23);
+            cell.mass[helix_core::gas::N2] -= n2;
+            cell.mass[helix_core::gas::O2] -= o2;
+        }
+        self.grid
+            .add_gas_species(x, y, z, helix_core::gas::FUEL, kg, temperature);
+    }
+
+    #[func]
     fn ignite(&mut self, x: i32, y: i32, z: i32) {
         self.grid.ignite_fuel(x, y, z);
     }
@@ -443,6 +457,9 @@ impl HelixVoxelGrid {
         dict.set("oily_windows", report.warnings.oily_windows);
         dict.set("whistling_gaps", report.warnings.whistling_gaps);
         dict.set("hot_door", report.warnings.hot_door);
+        dict.set("ignition_delay_s", report.ignition_delay_s);
+        dict.set("fireball_fuel_kg", report.fireball_fuel_kg);
+        dict.set("fireball_reach_m", report.fireball_reach_m);
         dict.set("active_gas", self.grid.active_gas_count() as i32);
         dict
     }

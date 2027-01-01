@@ -274,8 +274,6 @@ fn sealed_room_backdraft_overpressure_matches_literature_order() {
     // backdraft overpressures from a few pascals to 258 Pa. Order of magnitude
     // for this check: 5 Pa to 5 kPa.
     let (mut grid, seed, _, _) = room(false);
-    // A glass pane fails at 3.4 kPa and vents a sealed room before the door opens.
-    grid.set_material(0, 3, 3, MaterialId::GLASS);
     grid.ignite_fuel(2, 1, 3);
     for _ in 0..120 {
         grid.step();
@@ -287,13 +285,16 @@ fn sealed_room_backdraft_overpressure_matches_literature_order() {
         // pressure its openings and glazing can hold.
         grid.ensure_gas(*x, *y, *z);
         if let Some(cell) = grid.gas.cells.get_mut(&(*x, *y, *z)) {
-            let take = 0.006f32;
+            // Fleischmann backdrafts used unburned fuel mass fractions of
+            // about 10–29%. Replace part of the air so the cell stays near
+            // that band instead of becoming almost pure fuel.
+            let take = 0.0035f32;
             let n2 = cell.mass[helix_core::gas::N2].min(take * 0.77);
             let o2 = cell.mass[O2].min(take * 0.23);
             cell.mass[helix_core::gas::N2] -= n2;
             cell.mass[O2] -= o2;
         }
-        grid.add_gas_species(*x, *y, *z, FUEL, 0.006, 700.0);
+        grid.add_gas_species(*x, *y, *z, FUEL, 0.0035, 700.0);
     }
     grid.refresh_compartment(seed);
     println!(
@@ -313,32 +314,43 @@ fn sealed_room_backdraft_overpressure_matches_literature_order() {
     grid.peak_overpressure_pa = 0.0;
     let mut peak = 0.0f32;
     let mut event = false;
-    for _ in 0..40 {
+    let mut ignited_at = None;
+    for step in 0..160 {
         grid.step();
         event |= grid.backdraft_event;
         peak = peak.max(grid.peak_overpressure_pa);
+        if ignited_at.is_none() && grid.backdraft_ignition_delay_s > 0.0 {
+            ignited_at = Some(step);
+        }
     }
+    let delay = grid.backdraft_ignition_delay_s;
+    let fireball = grid.fireball_fuel_kg;
+    let reach = grid.fireball_reach_m;
     println!(
-        "BACKDRAFT before_pa={before:.1} peak_over_pa={peak:.1} event={} fuel_frac={:.3} o2={:.3}",
+        "BACKDRAFT before_pa={before:.1} peak_over_pa={peak:.1} event={} delay_s={delay:.2} fireball_kg={fireball:.4} reach_m={reach:.2} fuel_frac={:.3} o2={:.3}",
         event,
         grid.compartment.report.fuel_mass_fraction,
         grid.compartment.report.o2_volume_fraction
     );
     assert!(event, "opening the door should produce a backdraft");
-    // Fleischmann, Pagni, Williamson: reduced-scale peaks up to 258 Pa.
-    // Gottuk, Peatross, Farley, Durbin: full-scale peaks 85–234 Pa, and up to
-    // 1243 Pa in a small buffer zone. Report the gas-state peak even if it
-    // sits outside that band.
-    // Fleischmann, Pagni, Williamson: reduced-scale peaks from a few pascals
-    // to 258 Pa. Gottuk, Peatross, Farley, Durbin: 85–234 Pa, up to 1243 Pa
-    // in a small buffer. The measured peak is the vented residual.
     assert!(
-        peak > 0.0 && peak <= 1243.0,
-        "backdraft overpressure {peak} Pa is outside the Fleischmann/Gottuk range"
+        delay > 0.0,
+        "the gravity current has to mix before the backdraft ignites"
+    );
+    assert!(
+        fireball > 0.0 && reach > 0.0,
+        "the deflagration should push a fireball out of the door"
+    );
+    // Gottuk, Peatross, Farley, Durbin measured full-scale peaks of 85–234 Pa,
+    // and up to 1243 Pa in a small buffer. The check band is 0.1–1.2 kPa.
+    assert!(
+        peak >= 100.0 && peak <= 1243.0,
+        "backdraft overpressure {peak} Pa is outside 0.1-1.2 kPa"
     );
     println!(
-        "BACKDRAFT_COMPARE peak_pa={peak:.1} fleischmann_max_pa=258 gottuk_buffer_max_pa=1243"
+        "BACKDRAFT_COMPARE peak_pa={peak:.1} delay_s={delay:.2} fireball_kg={fireball:.4} reach_m={reach:.2} band_pa=100..1243"
     );
+    let _ = ignited_at;
 }
 
 #[test]

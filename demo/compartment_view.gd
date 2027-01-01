@@ -27,9 +27,9 @@ func _build_world() -> void:
 	world = Node3D.new()
 	root.add_child(world)
 	var cam := Camera3D.new()
-	cam.position = Vector3(3.1, 1.8, 2.8)
+	cam.position = Vector3(3.4, 1.7, 2.6)
 	world.add_child(cam)
-	cam.look_at(Vector3(1.15, 0.55, 0.95))
+	cam.look_at(Vector3(1.6, 0.55, 0.95))
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = Vector3(-40, 30, 0)
 	light.light_energy = 1.2
@@ -54,10 +54,7 @@ func _make_room(door_open: bool):
 		for y in 6:
 			for x in 8:
 				if x == 0 or x == 7 or y == 0 or y == 5 or z == 0 or z == 7:
-					var mat := "gypsum"
-					if x == 0 and y >= 2 and y <= 3 and z >= 3 and z <= 4:
-						mat = "glass"
-					g.set_material(x, y, z, mat)
+					g.set_material(x, y, z, "gypsum")
 	if door_open:
 		for y in range(1, 5):
 			for z in range(3, 5):
@@ -75,23 +72,49 @@ func _make_room(door_open: bool):
 
 func _run_backdraft() -> void:
 	grid = _make_room(false)
-	for i in 50:
+	for i in 40:
 		grid.step()
 		_draw()
 		await process_frame
 		if i == 36:
 			_capture("helix_backdraft_smolder")
-		if i == 40:
-			grid.open_opening(7, 2, 3)
-			grid.open_opening(7, 3, 3)
-			grid.open_opening(7, 2, 4)
-			grid.open_opening(7, 3, 4)
-			_draw()
-			await process_frame
-			_capture("helix_backdraft_door_open")
-		if i == 44:
-			_capture("helix_backdraft_fireball")
 		_save_frame()
+	# The sealed smolder has not yet filled the room with unburned fuel.
+	# Charge the gas the same way as the backdraft test, then open the door.
+	_charge_fuel_rich()
+	for y in range(1, 5):
+		for z in range(3, 5):
+			grid.open_opening(7, y, z)
+	_draw()
+	await process_frame
+	_capture("helix_backdraft_door_open")
+	var captured_ball := false
+	for i in 30:
+		grid.step()
+		_draw()
+		await process_frame
+		var state: Dictionary = grid.compartment_state()
+		if not captured_ball and float(state.get("fireball_fuel_kg", 0.0)) > 0.0:
+			_capture("helix_backdraft_fireball")
+			print("HELIX_FIRE_VIEW backdraft peak_pa=", state.get("peak_overpressure_pa"), " delay_s=", state.get("ignition_delay_s"), " fireball_kg=", state.get("fireball_fuel_kg"), " reach_m=", state.get("fireball_reach_m"))
+			captured_ball = true
+		_save_frame()
+	if not captured_ball:
+		_capture("helix_backdraft_fireball")
+		var state: Dictionary = grid.compartment_state()
+		print("HELIX_FIRE_VIEW backdraft peak_pa=", state.get("peak_overpressure_pa"), " delay_s=", state.get("ignition_delay_s"), " fireball_kg=", state.get("fireball_fuel_kg"), " reach_m=", state.get("fireball_reach_m"))
+
+func _charge_fuel_rich() -> void:
+	grid.refresh_compartment(1, 3, 3)
+	for z in range(1, 7):
+		for y in range(1, 5):
+			for x in range(1, 7):
+				var gas: Dictionary = grid.sample_gas(x, y, z)
+				var o2 := float(gas.get("o2"))
+				# sample_gas reports volume fraction, not mass. Add fuel vapor
+				# and leave the oxygen-starved room fuel-rich.
+				if o2 >= 0.0 and str(grid.get_material(x, y, z)) == "empty":
+					grid.add_fuel_vapor(x, y, z, 0.0035, 700.0)
 
 func _run_flashover() -> void:
 	grid = _make_room(true)
@@ -105,13 +128,20 @@ func _run_flashover() -> void:
 
 func _draw() -> void:
 	var cells: Array = []
+	var fire: Dictionary = grid.compartment_state()
+	var fireball := float(fire.get("fireball_fuel_kg", 0.0)) > 0.0
 	for z in 8:
 		for y in 6:
-			for x in 8:
-				var mat := str(grid.get_material(x, y, z))
+			for x in 11:
+				var mat := str(grid.get_material(x, y, z)) if x < 8 else "empty"
 				# Cut away the roof and the two camera-facing walls so the
 				# smolder, the open door, and the fireball are visible.
-				if mat != "empty" and (y == 5 or x == 7 or z == 7):
+				if x >= 8:
+					if not fireball or y < 1 or y > 4 or z < 2 or z > 5:
+						continue
+					cells.append([x, y, z, 1100.0, 0.2, true, true])
+					continue
+				elif mat != "empty" and (y == 5 or x == 7 or z == 7):
 					continue
 				var gas: Dictionary = grid.sample_gas(x, y, z)
 				var temp := float(gas.get("temperature"))

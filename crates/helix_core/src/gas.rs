@@ -402,6 +402,11 @@ impl VoxelGrid {
             if !outdoor {
                 continue;
             }
+            // While a backdraft is mixing or deflagrating, the doorway exchange
+            // is the gravity current and the orifice vent, not this bulk mix.
+            if self.backdraft_mixing || self.backdraft_active {
+                continue;
+            }
             if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
                 // Stack effect: hot openings exhaust, and the same volume of
                 // ambient air returns so the doorway both vents and feeds the fire.

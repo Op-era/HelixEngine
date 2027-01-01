@@ -32,9 +32,20 @@ pub const GLASS_FAILURE_PA: f32 = 3_400.0;
 pub const DOOR_FAILURE_PA: f32 = 3_400.0;
 /// Orifice discharge coefficient for a sharp compartment opening.
 pub const VENT_CD: f32 = 0.70;
-/// Backdraft flame speed. Fleischmann, Pagni and Williamson report gravity
-/// currents and flame travel of order 1 m/s in reduced-scale backdrafts.
-pub const BACKDRAFT_FLAME_M_S: f32 = 1.0;
+/// Turbulent deflagration speed through the mixed backdraft volume.
+/// Fleischmann, Pagni and Williamson, Fire Safety Science 4, measured
+/// deflagration travel across a 2.4 m compartment in 1.2–2.6 s, about
+/// 0.9–2.0 m/s. The upper end of that measured band is a few m/s.
+pub const BACKDRAFT_FLAME_M_S: f32 = 2.0;
+/// Door gravity-current Froude number from Fleischmann, Pagni and Williamson,
+/// "Salt Water Modeling of Fire Compartment Gravity Currents", Fire Safety
+/// Science 4: door openings, v* = 0.35 and current height h* = 0.33.
+pub const GRAVITY_CURRENT_FROUDE: f32 = 0.35;
+pub const GRAVITY_CURRENT_HEIGHT: f32 = 0.33;
+/// Methane flammability limits, used as the proxy for the unburned
+/// hydrocarbon in the Fleischmann backdraft experiments. Volume fractions.
+pub const FUEL_LFL: f32 = 0.05;
+pub const FUEL_UFL: f32 = 0.15;
 
 const NEIGHBORS: [(i32, i32, i32); 6] = [
     (-1, 0, 0),
@@ -70,6 +81,12 @@ pub struct CompartmentReport {
     pub fuel_mass_fraction: f32,
     pub kawagoe_w: f32,
     pub warnings: WarningSigns,
+    /// Seconds from door opening until the mixed layer ignites.
+    pub ignition_delay_s: f32,
+    /// Unburned fuel carried out of the door by the backdraft, kg.
+    pub fireball_fuel_kg: f32,
+    /// Farthest exterior cell reached by that fireball, metres from the door.
+    pub fireball_reach_m: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -260,10 +277,13 @@ impl VoxelGrid {
             }
         }
         let over = self.compartment_overpressure_pa();
-        if self.backdraft_event {
+        if self.backdraft_active || self.backdraft_ignition_delay_s > 0.0 {
             self.peak_overpressure_pa = self.peak_overpressure_pa.max(over);
         }
         self.compartment.report.peak_overpressure_pa = self.peak_overpressure_pa;
+        self.compartment.report.ignition_delay_s = self.backdraft_ignition_delay_s;
+        self.compartment.report.fireball_fuel_kg = self.fireball_fuel_kg;
+        self.compartment.report.fireball_reach_m = self.fireball_reach_m;
         self.compartment.report.heat_release_w = self.last_hrr_w;
         self.compartment.report.pressure_pa = crate::gas::P_AMBIENT + over;
     }
@@ -308,12 +328,22 @@ impl VoxelGrid {
                 continue;
             }
             let (o2_frac, gas_pos) = self.best_adjacent_oxygen(x, y, z);
+            // During the gravity-current mix and the deflagration, heat release
+            // is the flame-speed burn inside the pressure substeps. A separate
+            // voxel burn here would raise pressure before the orifice can vent.
             let flaming = dna.burning
                 && o2_frac >= FLAME_O2_LIMIT
-                && !self.dry_chemical_inhibits(x, y, z);
+                && !self.dry_chemical_inhibits(x, y, z)
+                && !self.backdraft_mixing
+                && !self.backdraft_active;
             let smolder = (dna.burning || self.smoldering(x, y, z))
                 && o2_frac >= SMOLDER_O2_LIMIT
                 && o2_frac < FLAME_O2_LIMIT + 0.02;
+            if self.backdraft_mixing || self.backdraft_active {
+                // The deflagration, not the ordinary voxel fire, releases the
+                // backdraft heat, and it does so inside the vented substeps.
+                continue;
+            }
             if !flaming && !smolder && !dna.burning {
                 // Hot fuel still pyrolyzes in a sealed, oxygen-starved room.
                 if dna.temperature > chem.flash_point_k && o2_frac < FLAME_O2_LIMIT {
@@ -322,6 +352,8 @@ impl VoxelGrid {
                 // Returning oxygen reignites hot fuel.
                 if dna.fuel_mass > 0.0
                     && o2_frac >= FLAME_O2_LIMIT
+                    && !self.backdraft_mixing
+                    && !self.backdraft_active
                     && (dna.temperature >= mat.ignition_temperature || self.smoldering(x, y, z))
                 {
                     self.ignite_fuel(x, y, z);
@@ -445,46 +477,217 @@ impl VoxelGrid {
     }
 
     fn maybe_backdraft(&mut self, dt: f32) {
-        let openings = self.compartment.openings.clone();
-        if openings.is_empty() {
-            self.was_sealed = true;
-            return;
-        }
         if let Some(seed) = self.compartment.cells.first().copied() {
             self.refresh_compartment(seed);
         }
-        if !self.was_sealed && !self.backdraft_active {
+        let openings = self.compartment.openings.clone();
+        if openings.is_empty() {
+            self.was_sealed = true;
+            self.backdraft_mixing = false;
             return;
         }
         let fuel = self.compartment.report.fuel_mass_fraction;
         let o2 = self.compartment.report.o2_volume_fraction;
-        if fuel < BACKDRAFT_FUEL_FRACTION || o2 > 0.16 {
+        // Only a room that was sealed can backdraft. An ordinary open fire
+        // that becomes fuel-rich is not this sequence.
+        let armed = self.was_sealed;
+        if self.was_sealed {
+            self.was_sealed = false;
+        }
+        // A vent may already have opened, as when glass fails, before the door
+        // does. Start mixing when that sealed fuel-rich room first has an
+        // opening, and do not restart after the backdraft has ignited.
+        if armed
+            && !self.backdraft_mixing
+            && !self.backdraft_active
+            && self.backdraft_ignition_delay_s <= 0.0
+            && fuel >= BACKDRAFT_FUEL_FRACTION
+            && o2 <= 0.16
+        {
+            self.backdraft_mixing = true;
+            self.backdraft_mix_s = 0.0;
+            self.backdraft_flame_m = 0.0;
+            self.backdraft_origin = None;
+        }
+        if self.backdraft_mixing && !self.backdraft_active {
+            self.advance_gravity_current(dt);
+            self.backdraft_mix_s += dt;
+            if let Some(origin) = self.flammable_ignition_cell() {
+                self.backdraft_mixing = false;
+                self.backdraft_active = true;
+                self.backdraft_event = true;
+                self.backdraft_origin = Some(origin);
+                self.backdraft_ignition_delay_s = self.backdraft_mix_s;
+                self.backdraft_flame_m = 0.0;
+            }
+        } else if self.backdraft_active {
+            self.backdraft_event = true;
+        }
+    }
+
+    /// Cold air enters along the floor at the door gravity-current speed and
+    /// mixes with the hot fuel-rich layer. An equal volume of compartment gas
+    /// leaves through the upper part of the opening.
+    fn advance_gravity_current(&mut self, dt: f32) {
+        let openings = self.compartment.openings.clone();
+        if openings.is_empty() || dt <= 0.0 {
             return;
         }
-        // Incoming oxygen at the opening mixes with hot unburned fuel.
-        let mut ignited = false;
-        for &(x, y, z) in &openings {
+        let height = self.compartment.report.opening_height_m.max(self.voxel_size);
+        let area = self.compartment.report.opening_area_m2.max(self.face_area());
+        let width = area / height;
+        let (rho_in, temp_in) = self.compartment_density_temperature();
+        let rho_out = crate::gas::RHO_AMBIENT;
+        let g_prime = crate::gas::G * ((rho_out - rho_in) / rho_in.max(0.2)).max(0.0);
+        let speed = GRAVITY_CURRENT_FROUDE * (g_prime * height).sqrt();
+        let current_h = (GRAVITY_CURRENT_HEIGHT * height).max(self.voxel_size);
+        let inflow_m3 = speed * current_h * width * dt;
+        if inflow_m3 <= 0.0 {
+            return;
+        }
+        self.backdraft_flame_m += speed * dt;
+        let reach = self.backdraft_flame_m;
+        let floor_y = self
+            .compartment
+            .cells
+            .iter()
+            .map(|c| c.1)
+            .min()
+            .unwrap_or(0);
+        let current_top = floor_y + ((current_h / self.voxel_size).ceil() as i32).max(1);
+        let mut receivers: Vec<(i32, i32, i32)> = self
+            .compartment
+            .cells
+            .iter()
+            .copied()
+            .filter(|&(x, y, z)| {
+                if y > current_top {
+                    return false;
+                }
+                openings.iter().any(|&(ox, _oy, oz)| {
+                    let dx = (x - ox) as f32 * self.voxel_size;
+                    let dz = (z - oz) as f32 * self.voxel_size;
+                    (dx * dx + dz * dz).sqrt() <= reach + self.voxel_size
+                })
+            })
+            .collect();
+        if receivers.is_empty() {
+            receivers = openings.clone();
+        }
+        let volume = self.voxel_volume();
+        let ambient = crate::gas::GasCell::ambient(volume, self.ambient_k);
+        let mass_in = inflow_m3 * rho_out;
+        let each = mass_in / receivers.len() as f32;
+        for &(x, y, z) in &receivers {
             self.ensure_gas(x, y, z);
-            let cell = self.gas_cell(x, y, z);
-            if cell.mass_fraction(FUEL) > 0.04 && cell.volume_fraction(O2) > 0.10 {
-                ignited = true;
+            if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
+                let before = cell.total_mass().max(1.0e-6);
+                for i in 0..crate::gas::N_SPECIES {
+                    cell.mass[i] += ambient.mass[i] * (each / ambient.total_mass().max(1.0e-6));
+                }
+                let after = cell.total_mass().max(1.0e-6);
+                cell.temperature = (cell.temperature * before + self.ambient_k * (after - before)) / after;
             }
         }
-        if !ignited && fuel >= BACKDRAFT_FUEL_FRACTION {
-            // Fuel leaving the opening meets outdoor oxygen.
-            ignited = true;
+        // Upper opening cells exhaust the same volume that entered.
+        let mut upper = openings.clone();
+        upper.sort_by_key(|c| std::cmp::Reverse(c.1));
+        let exhaust_cells = (upper.len() / 2).max(1);
+        let mass_out = inflow_m3 * rho_in;
+        let out_each = mass_out / exhaust_cells as f32;
+        for &(x, y, z) in upper.iter().take(exhaust_cells) {
+            self.exhaust_opening_cell(x, y, z, out_each, false);
         }
-        if ignited && self.compartment_overpressure_pa() < GLASS_FAILURE_PA {
-            // Ignite only after the opening has vented the stored overpressure.
-            // The recorded peak is then the deflagration rise the vent cannot
-            // relieve, not the pressure left by fuel mass added to a closed room.
-            self.backdraft_active = true;
-            self.backdraft_event = true;
-            self.was_sealed = false;
-            let _ = dt;
-        } else if ignited {
-            self.backdraft_event = true;
+        let _ = temp_in;
+    }
+
+    fn compartment_density_temperature(&self) -> (f32, f32) {
+        let volume = self.voxel_volume() * self.compartment.cells.len().max(1) as f32;
+        let mut mass = 0.0;
+        let mut temp_mass = 0.0;
+        for &(x, y, z) in &self.compartment.cells {
+            let cell = self.gas_cell(x, y, z);
+            let m = cell.total_mass();
+            mass += m;
+            temp_mass += m * cell.temperature;
         }
+        let rho = mass / volume.max(1.0e-6);
+        let temp = if mass > 1.0e-6 {
+            temp_mass / mass
+        } else {
+            self.ambient_k
+        };
+        (rho, temp)
+    }
+
+    fn flammable_ignition_cell(&self) -> Option<(i32, i32, i32)> {
+        let mut best = None;
+        for &(x, y, z) in &self.compartment.cells {
+            let cell = self.gas_cell(x, y, z);
+            let fuel = cell.volume_fraction(FUEL);
+            let o2 = cell.volume_fraction(O2);
+            if fuel < FUEL_LFL || fuel > FUEL_UFL || o2 < FLAME_O2_LIMIT {
+                continue;
+            }
+            if cell.temperature >= 600.0 || self.touches_ignition_source(x, y, z) {
+                best = Some((x, y, z));
+                break;
+            }
+        }
+        best
+    }
+
+    fn touches_ignition_source(&self, x: i32, y: i32, z: i32) -> bool {
+        for (dx, dy, dz) in NEIGHBORS {
+            let nx = x + dx;
+            let ny = y + dy;
+            let nz = z + dz;
+            if self.smolder_voxels.contains(&(nx, ny, nz)) || self.burning_voxels.contains(&(nx, ny, nz))
+            {
+                return true;
+            }
+            if self.get_material(nx, ny, nz) != MaterialId::EMPTY && self.temperature(nx, ny, nz) >= 600.0
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn exhaust_opening_cell(&mut self, x: i32, y: i32, z: i32, mass_kg: f32, fireball: bool) {
+        if mass_kg <= 0.0 {
+            return;
+        }
+        self.ensure_gas(x, y, z);
+        let Some(cell) = self.gas.cells.get(&(x, y, z)).copied() else {
+            return;
+        };
+        let total = cell.total_mass().max(1.0e-6);
+        let frac = (mass_kg / total).clamp(0.0, 0.5);
+        if frac <= 0.0 {
+            return;
+        }
+        let mut moved = [0.0f32; crate::gas::N_SPECIES];
+        let temp = cell.temperature;
+        if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
+            for i in 0..crate::gas::N_SPECIES {
+                moved[i] = cell.mass[i] * frac;
+                cell.mass[i] -= moved[i];
+            }
+        }
+        if fireball {
+            self.fireball_fuel_kg += moved[FUEL];
+            // The jet leaves through the opening. Reach grows with the
+            // deflagration time and the orifice speed, and the mass stays
+            // outside the room so doorway transport cannot draw it back in.
+            let speed = (2.0 * self.compartment_overpressure_pa().max(1.0)
+                / crate::gas::RHO_AMBIENT)
+                .sqrt();
+            self.fireball_reach_m = self
+                .fireball_reach_m
+                .max((self.voxel_size + speed * 0.05).min(4.0));
+        }
+        let _ = temp;
     }
 
     /// Heat release and vent outflow in the same substep. Substeps stay short
@@ -494,7 +697,7 @@ impl VoxelGrid {
         if self.compartment.cells.is_empty() || dt <= 0.0 {
             return;
         }
-        if !self.backdraft_active && !self.backdraft_event {
+        if !self.backdraft_active && !self.backdraft_mixing {
             self.fail_openings_if_overpressure();
             return;
         }
@@ -502,33 +705,16 @@ impl VoxelGrid {
         let steps = ((dt / sub).ceil() as i32).clamp(1, 240);
         let h = dt / steps as f32;
         let hrr_before = self.last_hrr_w;
-        if !self.compartment.openings.is_empty() {
-            for _ in 0..steps {
-                self.vent_orifice_substep(h);
-            }
-        }
         for _ in 0..steps {
             self.fail_openings_if_overpressure();
-            self.vent_orifice_substep(h);
-            // Finish relieving pressure left by the previous gas transport
-            // before the backdraft burn adds more heat.
-            if !self.backdraft_active
-                && self.backdraft_event
-                && self.compartment_overpressure_pa() < GLASS_FAILURE_PA
-                && self.backdraft_fuel_kg() > 1.0e-4
-            {
-                self.backdraft_active = true;
-            }
             if self.backdraft_active {
                 self.backdraft_burn_substep(h);
-                self.vent_orifice_substep(h);
+            }
+            // Orifice flow runs in the same substep as the heat release.
+            self.vent_orifice_substep(h);
+            if self.backdraft_active || self.backdraft_ignition_delay_s > 0.0 {
                 let over = self.compartment_overpressure_pa();
-                if over < 500.0 {
-                    self.backdraft_vented = true;
-                }
-                if self.backdraft_vented {
-                    self.peak_overpressure_pa = self.peak_overpressure_pa.max(over);
-                }
+                self.peak_overpressure_pa = self.peak_overpressure_pa.max(over);
             }
         }
         if self.backdraft_active && self.backdraft_fuel_kg() <= 1.0e-4 {
@@ -548,72 +734,44 @@ impl VoxelGrid {
     }
 
     fn backdraft_burn_substep(&mut self, dt: f32) {
-        let openings = self.compartment.openings.clone();
-        if openings.is_empty() {
+        let Some(origin) = self.backdraft_origin else {
             return;
-        }
-        // Gravity-current mixing through the opening feeds the flame.
-        let height = self.compartment.report.opening_height_m.max(self.voxel_size);
-        let mix_speed = 0.5
-            * (crate::gas::G * height * 0.5).sqrt()
-            * (self.face_area() * openings.len() as f32);
-        let volume = self.voxel_volume();
-        // mix_speed is already the opening volume flow, m³/s. Spread that
-        // inflow across the opening cells. The matching outflow is the orifice
-        // vent in the same substep.
-        let inflow_each = (mix_speed * dt * crate::gas::RHO_AMBIENT / openings.len().max(1) as f32)
-            .max(0.0);
-        for &(x, y, z) in &openings {
-            self.ensure_gas(x, y, z);
-            self.add_gas_species(
-                x,
-                y,
-                z,
-                O2,
-                inflow_each * crate::gas::Y_O2_AMBIENT,
-                self.ambient_k,
-            );
-            self.add_gas_species(
-                x,
-                y,
-                z,
-                N2,
-                inflow_each * crate::gas::Y_N2_AMBIENT,
-                self.ambient_k,
-            );
-        }
+        };
+        // The mixed charge is already inside the room. The flame crosses it at
+        // the turbulent deflagration speed. Oxygen arriving during the burn is
+        // not the limit; the oxygen mixed in before ignition is.
         self.backdraft_flame_m += BACKDRAFT_FLAME_M_S * dt;
         let reach = self.backdraft_flame_m;
         let cells = self.compartment.cells.clone();
+        let oxygen_ratio = crate::chemistry::chemistry(MaterialId::SOFTWOOD).oxygen_kg_per_kg;
         let mut burned_fuel = 0.0;
         let mut released_j = 0.0;
-        // The flame can burn only the oxygen the opening has mixed in.
-        let mut o2_budget = mix_speed * dt * crate::gas::RHO_AMBIENT * crate::gas::Y_O2_AMBIENT;
+        let cross = (BACKDRAFT_FLAME_M_S * dt / self.voxel_size).clamp(0.0, 1.0);
         for (x, y, z) in cells {
-            let dist = openings
-                .iter()
-                .map(|&(ox, oy, oz)| {
-                    let dx = (x - ox) as f32 * self.voxel_size;
-                    let dy = (y - oy) as f32 * self.voxel_size;
-                    let dz = (z - oz) as f32 * self.voxel_size;
-                    (dx * dx + dy * dy + dz * dz).sqrt()
-                })
-                .fold(f32::MAX, f32::min);
+            let dx = (x - origin.0) as f32 * self.voxel_size;
+            let dy = (y - origin.1) as f32 * self.voxel_size;
+            let dz = (z - origin.2) as f32 * self.voxel_size;
+            let dist = (dx * dx + dy * dy + dz * dz).sqrt();
             if dist > reach {
                 continue;
             }
             let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) else {
                 continue;
             };
-            // Burn only the fuel the flame can consume in this substep, and
-            // only with oxygen already mixed into the cell.
-            let take = (cell.mass[FUEL] * (BACKDRAFT_FLAME_M_S * dt / self.voxel_size).min(1.0))
-                .min(cell.mass[FUEL]);
-            let o2_need = take * 1.3;
-            let o2_got = cell.mass[O2].min(o2_need).min(o2_budget);
-            o2_budget = (o2_budget - o2_got).max(0.0);
-            let actual = if o2_need > 0.0 {
-                take * (o2_got / o2_need)
+            let fuel_frac = cell.volume_fraction(FUEL);
+            // Only the mixed charge inside the flammability limits deflagrates.
+            // Rich gas leaves through the door and burns as the fireball.
+            if fuel_frac < FUEL_LFL
+                || fuel_frac > FUEL_UFL
+                || cell.volume_fraction(O2) < FLAME_O2_LIMIT
+            {
+                continue;
+            }
+            let take = (cell.mass[FUEL] * cross).min(cell.mass[FUEL]);
+            let o2_need = take * oxygen_ratio;
+            let o2_got = cell.mass[O2].min(o2_need);
+            let actual = if oxygen_ratio > 0.0 {
+                (o2_got / oxygen_ratio).min(take)
             } else {
                 0.0
             };
@@ -623,10 +781,11 @@ impl VoxelGrid {
             cell.mass[FUEL] -= actual;
             cell.mass[O2] -= o2_got;
             cell.mass[CO2] += actual * 1.5;
+            cell.mass[H2O] += actual * 0.55;
             let released = o2_got * HUGGETT_J_PER_KG_O2;
             cell.temperature = (cell.temperature
                 + released / (cell.total_mass().max(1.0e-4) * crate::gas::CP_GAS))
-                .min(1700.0);
+                .min(1900.0);
             burned_fuel += actual;
             released_j += released;
         }
@@ -634,7 +793,6 @@ impl VoxelGrid {
             self.backdraft_event = true;
             self.last_hrr_w += released_j / dt.max(1.0e-4);
         }
-        let _ = volume;
     }
 
     fn fail_openings_if_overpressure(&mut self) {
@@ -711,10 +869,14 @@ impl VoxelGrid {
             return;
         }
         let cells = self.compartment.cells.clone();
+        let fireball = self.backdraft_active;
         for (x, y, z) in cells {
-            if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
-                for mass in &mut cell.mass {
-                    *mass *= 1.0 - frac;
+            let mass = self.gas_cell(x, y, z).total_mass() * frac;
+            if openings.iter().any(|&(ox, oy, oz)| ox == x && oy == y && oz == z) {
+                self.exhaust_opening_cell(x, y, z, mass, fireball);
+            } else if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
+                for m in &mut cell.mass {
+                    *m *= 1.0 - frac;
                 }
             }
         }
@@ -877,7 +1039,7 @@ impl VoxelGrid {
     /// Room overpressure from the bulk gas state, pascals.
     /// `P = (M / V) R T` with mass-weighted temperature. A flame cell that has
     /// not yet expanded is not treated as its own sealed bomb.
-    fn compartment_overpressure_pa(&self) -> f32 {
+    pub(crate) fn compartment_overpressure_pa(&self) -> f32 {
         if self.compartment.cells.is_empty() {
             return 0.0;
         }

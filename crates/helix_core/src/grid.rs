@@ -180,6 +180,14 @@ pub struct VoxelGrid {
     /// Distance the backdraft flame has travelled from the opening, metres.
     pub backdraft_flame_m: f32,
     pub backdraft_active: bool,
+    /// Door is open, fuel-rich gas is mixing with the gravity current, and
+    /// the mixed layer has not yet ignited.
+    pub backdraft_mixing: bool,
+    pub backdraft_mix_s: f32,
+    pub backdraft_ignition_delay_s: f32,
+    pub backdraft_origin: Option<(i32, i32, i32)>,
+    pub fireball_fuel_kg: f32,
+    pub fireball_reach_m: f32,
     /// True after an open room has vented below 500 Pa, so the stored
     /// overpressure of the previously sealed room is not counted as the backdraft peak.
     pub backdraft_vented: bool,
@@ -249,6 +257,12 @@ impl VoxelGrid {
             foam_depth_m: HashMap::new(),
             backdraft_flame_m: 0.0,
             backdraft_active: false,
+            backdraft_mixing: false,
+            backdraft_mix_s: 0.0,
+            backdraft_ignition_delay_s: 0.0,
+            backdraft_origin: None,
+            fireball_fuel_kg: 0.0,
+            fireball_reach_m: 0.0,
             backdraft_vented: false,
             was_sealed: true,
             slopover_area_m2: 0.0,
