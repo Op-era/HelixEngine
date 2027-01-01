@@ -8,6 +8,7 @@ pub mod char;
 pub mod debris;
 pub mod dna;
 pub mod extras;
+pub mod fuel;
 pub mod failure;
 pub mod grid;
 pub mod growth;

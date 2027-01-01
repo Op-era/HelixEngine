@@ -38,6 +38,12 @@ pub struct Chunk {
     pub vapor_frac: Vec<f32>,
     /// Free vapor mass in this voxel, kg. Bound water stays in moisture.
     pub vapor_kg: Vec<f32>,
+    /// Surface-area-to-volume ratio, 1/m.
+    pub sav_1_m: Vec<f32>,
+    /// Packing ratio, bulk density divided by particle density.
+    pub packing: Vec<f32>,
+    /// Characteristic fuel thickness, metres.
+    pub thickness_m: Vec<f32>,
     pub reaction: Vec<f32>,
     pub flags: Vec<u8>,
     pub extras: ExtraChannels,
@@ -64,6 +70,9 @@ impl Chunk {
             liquid_frac: vec![0.0; CHUNK_VOXELS],
             vapor_frac: vec![0.0; CHUNK_VOXELS],
             vapor_kg: vec![0.0; CHUNK_VOXELS],
+            sav_1_m: vec![0.0; CHUNK_VOXELS],
+            packing: vec![0.0; CHUNK_VOXELS],
+            thickness_m: vec![0.0; CHUNK_VOXELS],
             reaction: vec![0.0; CHUNK_VOXELS],
             flags: vec![0; CHUNK_VOXELS],
             extras: ExtraChannels::new(),
@@ -210,6 +219,9 @@ impl VoxelGrid {
     pub fn set_material(&mut self, x: i32, y: i32, z: i32, id: MaterialId) {
         let dna = nominal_voxel_dna(id, self.voxel_size);
         self.write_dna(x, y, z, dna);
+        if let Some(profile) = crate::catalog::profile(id) {
+            self.set_fuel_geometry(x, y, z, profile.sav_1_m, profile.packing_ratio, profile.thickness_m);
+        }
     }
 
     pub fn generate_dna_at(&mut self, x: i32, y: i32, z: i32, ranges: &DnaRanges) {
