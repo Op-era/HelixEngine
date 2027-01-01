@@ -374,7 +374,7 @@ The backdraft overpressure is a vented-deflagration estimate: 0.2% of the releas
 | B. Plant growth | [#2](https://github.com/Op-era/HelixEngine/pull/2) | merged |
 | C. Structural fracture | [#3](https://github.com/Op-era/HelixEngine/pull/3) | merged |
 | D. Material DNA editor | [#4](https://github.com/Op-era/HelixEngine/pull/4) | merged |
-| E1. Compartment fire core | pending | open |
+| E1. Compartment fire core | [#5](https://github.com/Op-era/HelixEngine/pull/5) | open |
 
 Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 
