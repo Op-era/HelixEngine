@@ -140,15 +140,29 @@ impl VoxelGrid {
                         {
                             continue;
                         }
-                        voxels.push([
-                            coord.x * crate::grid::CHUNK_SIZE + lx,
-                            coord.y * crate::grid::CHUNK_SIZE + ly,
-                            coord.z * crate::grid::CHUNK_SIZE + lz,
-                        ]);
+                        let x = coord.x * crate::grid::CHUNK_SIZE + lx;
+                        let y = coord.y * crate::grid::CHUNK_SIZE + ly;
+                        let z = coord.z * crate::grid::CHUNK_SIZE + lz;
+                        voxels.push([x, y, z]);
+                        // Thermal shock is the gradient. The cold voxel against
+                        // this hot one has to be checked even when it is still
+                        // at ambient, or the interface never cracks.
+                        for (dx, dy, dz) in
+                            [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)]
+                        {
+                            let nx = x + dx;
+                            let ny = y + dy;
+                            let nz = z + dz;
+                            if self.get_material(nx, ny, nz) != MaterialId::EMPTY {
+                                voxels.push([nx, ny, nz]);
+                            }
+                        }
                     }
                 }
             }
         }
+        voxels.sort_unstable();
+        voxels.dedup();
         for [x, y, z] in &voxels {
             self.ensure_thermal_reference(*x, *y, *z);
         }

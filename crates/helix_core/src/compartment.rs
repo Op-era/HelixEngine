@@ -285,23 +285,13 @@ impl VoxelGrid {
             f32::INFINITY
         } else {
             // Ventilation limit: the fire cannot consume more oxygen than the
-            // openings supplied on the previous gas step, plus the oxygen
-            // already in the room.
-            let room_o2: f32 = self
-                .compartment
-                .cells
-                .iter()
-                .map(|&(x, y, z)| self.gas_cell(x, y, z).mass[O2])
-                .sum();
-            // The opening supplies the oxygen. A small room reserve lets the
-            // fire start before the first doorway inflow is counted.
-            {
-                let area = self.compartment.report.opening_area_m2.max(self.face_area());
-                let height = self.compartment.report.opening_height_m.max(self.voxel_size);
-                let speed = 0.5 * (crate::gas::G * height).sqrt();
-                let inflow_o2 = area * speed * crate::gas::RHO_AMBIENT * crate::gas::Y_O2_AMBIENT * 0.05;
-                inflow_o2.max(self.opening_o2_in_kg).max(0.0)
-            }
+            // openings supplied on the previous gas step. A small inflow
+            // estimate lets the fire start before the first doorway count.
+            let area = self.compartment.report.opening_area_m2.max(self.face_area());
+            let height = self.compartment.report.opening_height_m.max(self.voxel_size);
+            let speed = 0.5 * (crate::gas::G * height).sqrt();
+            let inflow_o2 = area * speed * crate::gas::RHO_AMBIENT * crate::gas::Y_O2_AMBIENT * 0.05;
+            inflow_o2.max(self.opening_o2_in_kg).max(0.0)
         };
         for [x, y, z] in voxels {
             let dna = self.sample_dna(x, y, z);
