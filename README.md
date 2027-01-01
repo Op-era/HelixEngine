@@ -138,6 +138,8 @@ Each step, default 1/20 s:
 
 Chunks are updated in parallel with Rayon. Each chunk reads the previous step, so neighbor boundaries stay consistent.
 
+Energy conservation and heat flowing from hot to cold are enforced invariants. Conduction and wind exchange move heat from the hotter voxel to the colder one, and a closed box keeps its thermal energy, including latent heat, within the tested tolerance.
+
 ## Plant growth
 
 `HelixPlantGenome.from_species` loads a species biology table. Growth is not a generic L-system. Each daily step reads soil hardness, moisture, saturation/mud, soil temperature, frozen state, sky exposure, air temperature, precipitation, and the existing wind field. A weather regime (`calm`, `windy`, `rainy`, `snowy`, `stormy`, `dry`) sets those drivers.
