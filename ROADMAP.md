@@ -14,14 +14,18 @@ Done. A seed grows from soil hardness, mud, swamp or dry ground, wind, rain, sno
 
 Done. Grain-aware voxel bonds break under an approximate load path, unsupported clusters become Jolt rigid-body debris that keep their DNA and stay in the heat sim, and plants that snap or topple use the same detach path.
 
-## D. Voxel characters
+## D. Atmosphere and weather
+
+Done when: steam, smoke, and humid air are gas voxels rendered as volumetric fog or clouds, with buoyant rise, adiabatic cooling, dew-point condensation, precipitation, pressure-driven wind, fire convection and pyrocumulus, weather inputs for plant growth, and thunderstorms whose mixed-phase graupel and ice collisions near -10 to -20 °C separate charge until the field breaks down, a stepped leader reaches ground along the field and toward tall or conductive targets, the strike deposits energy that can flame-ignite voxels or leave a smoldering holdover fire, thunder arrives later at the speed of sound, and pyrocumulus can produce lightning.
+
+## E. Voxel characters
 
 Done when: bone, flesh, hair, and blood use the rigid, soft, strand, and fluid behavior classes on the existing DNA and region fields.
 
-## E. Mesh-to-DNA voxelizer
+## F. Mesh-to-DNA voxelizer
 
 Done when: an imported mesh is solid-filled, every interior voxel receives DNA and a tissue region, characters get procedural internal anatomy, and cuts open soft tissue, expose bone, and bleed.
 
-## F. LOD
+## G. LOD
 
 Done when: voxel worlds and characters can drop to coarser chunk and far-field representations without changing the simulation grid contract.
