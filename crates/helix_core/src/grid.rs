@@ -170,6 +170,9 @@ pub struct VoxelGrid {
     pub backdraft_event: bool,
     pub flashover_event: bool,
     pub inhibit_s: f32,
+    /// Dry-chemical cloud centre. Inhibition applies only inside `inhibit_radius_m`.
+    pub inhibit_origin: Option<(i32, i32, i32)>,
+    pub inhibit_radius_m: f32,
     pub foam_cover: f32,
     pub foam_area_m2: f32,
     /// Foam blanket depth on a liquid-fuel voxel, metres.
@@ -239,6 +242,8 @@ impl VoxelGrid {
             backdraft_event: false,
             flashover_event: false,
             inhibit_s: 0.0,
+            inhibit_origin: None,
+            inhibit_radius_m: 0.0,
             foam_cover: 0.0,
             foam_area_m2: 0.0,
             foam_depth_m: HashMap::new(),
@@ -398,6 +403,29 @@ impl VoxelGrid {
             chunk.temperature[index] = kelvin;
             chunk.sleeping = false;
         }
+    }
+
+    pub fn set_fuel_mass(&mut self, x: i32, y: i32, z: i32, mass_kg: f32) {
+        if self.get_material(x, y, z) == MaterialId::EMPTY {
+            return;
+        }
+        let (coord, index) = split_coord(x, y, z);
+        if let Some(chunk) = self.chunks.get_mut(&coord) {
+            chunk.fuel_mass[index] = mass_kg.max(0.0);
+        }
+    }
+
+    pub fn dry_chemical_inhibits(&self, x: i32, y: i32, z: i32) -> bool {
+        if self.inhibit_s <= 0.0 {
+            return false;
+        }
+        let Some((ox, oy, oz)) = self.inhibit_origin else {
+            return false;
+        };
+        let dx = (x - ox) as f32 * self.voxel_size;
+        let dy = (y - oy) as f32 * self.voxel_size;
+        let dz = (z - oz) as f32 * self.voxel_size;
+        dx * dx + dy * dy + dz * dz <= self.inhibit_radius_m * self.inhibit_radius_m
     }
 
     pub fn set_moisture(&mut self, x: i32, y: i32, z: i32, moisture: f32) {

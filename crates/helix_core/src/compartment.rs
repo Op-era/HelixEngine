@@ -251,7 +251,7 @@ impl VoxelGrid {
         }
         self.step_voxel_combustion(dt);
         self.maybe_backdraft(dt);
-        self.maybe_flashover();
+        self.maybe_flashover(dt);
         self.step_compartment_pressure(dt);
         self.compartment.smoke_phase += dt * 6.0;
         if self.tick_index % 4 == 0 {
@@ -308,7 +308,9 @@ impl VoxelGrid {
                 continue;
             }
             let (o2_frac, gas_pos) = self.best_adjacent_oxygen(x, y, z);
-            let flaming = dna.burning && o2_frac >= FLAME_O2_LIMIT && self.inhibit_s <= 0.0;
+            let flaming = dna.burning
+                && o2_frac >= FLAME_O2_LIMIT
+                && !self.dry_chemical_inhibits(x, y, z);
             let smolder = (dna.burning || self.smoldering(x, y, z))
                 && o2_frac >= SMOLDER_O2_LIMIT
                 && o2_frac < FLAME_O2_LIMIT + 0.02;
@@ -718,15 +720,15 @@ impl VoxelGrid {
         }
     }
 
-    fn maybe_flashover(&mut self) {
+    fn maybe_flashover(&mut self, dt: f32) {
         let t = self.compartment.report.upper_layer_k;
         let flux = self.compartment.report.floor_flux_w_m2;
         if t < FLASHOVER_LAYER_K && flux < FLASHOVER_FLOOR_FLUX {
             // Still radiate to exposed surfaces.
-            self.radiate_from_layer(flux);
+            self.radiate_from_layer(flux, dt);
             return;
         }
-        self.radiate_from_layer(flux.max(FLASHOVER_FLOOR_FLUX));
+        self.radiate_from_layer(flux.max(FLASHOVER_FLOOR_FLUX), dt);
         let cells = self.compartment.cells.clone();
         for (gx, gy, gz) in cells {
             for (dx, dy, dz) in NEIGHBORS {
@@ -745,8 +747,8 @@ impl VoxelGrid {
         self.flashover_event = true;
     }
 
-    fn radiate_from_layer(&mut self, flux: f32) {
-        if flux <= 0.0 {
+    fn radiate_from_layer(&mut self, flux: f32, dt: f32) {
+        if flux <= 0.0 || dt <= 0.0 {
             return;
         }
         let cells = self.compartment.cells.clone();
@@ -756,7 +758,8 @@ impl VoxelGrid {
                 let n = (x + dx, y + dy, z + dz);
                 if heated.insert(n) && !self.is_gas_coord(n.0, n.1, n.2) {
                     let area = self.face_area();
-                    self.add_heat(n.0, n.1, n.2, flux * area * 0.05);
+                    // Flux is W/m². Energy for this step is flux * area * dt.
+                    self.add_heat(n.0, n.1, n.2, flux * area * dt);
                 }
             }
         }

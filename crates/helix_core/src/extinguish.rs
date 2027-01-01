@@ -49,7 +49,7 @@ impl VoxelGrid {
         match agent {
             Agent::Water => self.apply_water(x, y, z, mass_kg),
             Agent::CarbonDioxide => self.apply_co2(x, y, z, mass_kg),
-            Agent::DryChemical => self.apply_dry_chemical(mass_kg),
+            Agent::DryChemical => self.apply_dry_chemical(x, y, z, mass_kg),
             Agent::Foam => self.apply_foam(x, y, z, mass_kg),
         }
     }
@@ -111,18 +111,33 @@ impl VoxelGrid {
             (-1, 0, -1),
         ];
         let dna = self.sample_dna(x, y, z);
-        let share = (dna.fuel_mass * 0.15).max(0.001);
+        let mut targets = Vec::new();
         for (dx, _, dz) in spread {
             let nx = x + dx;
             let nz = z + dz;
             if self.get_material(nx, y, nz) == MaterialId::EMPTY {
-                self.set_material(nx, y, nz, MaterialId::OIL);
-                self.set_temperature(nx, y, nz, dna.temperature);
-                self.ignite_fuel(nx, y, nz);
+                targets.push((nx, nz));
             }
         }
+        // Ejected oil comes out of the source voxel. A full new voxel is not created.
+        let share = if targets.is_empty() {
+            0.0
+        } else {
+            (dna.fuel_mass * 0.15 / targets.len() as f32).min(dna.fuel_mass / targets.len() as f32)
+        };
+        let mut moved = 0.0;
+        for (nx, nz) in targets {
+            if share <= 1.0e-6 {
+                break;
+            }
+            self.set_material(nx, y, nz, MaterialId::OIL);
+            self.set_fuel_mass(nx, y, nz, share);
+            self.set_temperature(nx, y, nz, dna.temperature);
+            self.ignite_fuel(nx, y, nz);
+            moved += share;
+        }
+        self.set_fuel_mass(x, y, z, (dna.fuel_mass - moved).max(0.0));
         self.set_temperature(x, y, z, dna.temperature + 20.0);
-        let _ = share;
         for (dx, dy, dz) in [(0, 1, 0), (1, 0, 0), (-1, 0, 0)] {
             if self.is_gas_coord(x + dx, y + dy, z + dz) {
                 self.add_gas_species(x + dx, y + dy, z + dz, H2O, water_kg * 0.3, 400.0);
@@ -159,13 +174,15 @@ impl VoxelGrid {
         }
     }
 
-    fn apply_dry_chemical(&mut self, mass_kg: f32) {
-        // Chain-breaking: flaming stops while the cloud lasts. Cooling is small.
+    fn apply_dry_chemical(&mut self, x: i32, y: i32, z: i32, mass_kg: f32) {
+        // Chain-breaking stays inside the discharge cloud. Cooling is small.
         self.inhibit_s = self.inhibit_s.max(2.0 + 4.0 * mass_kg);
+        self.inhibit_origin = Some((x, y, z));
+        self.inhibit_radius_m = (1.0 + mass_kg).clamp(1.0, 3.0);
         let voxels = self.occupied_voxels();
-        for [x, y, z] in voxels {
-            if self.sample_dna(x, y, z).burning {
-                self.clear_voxel_flame(x, y, z);
+        for [vx, vy, vz] in voxels {
+            if self.sample_dna(vx, vy, vz).burning && self.dry_chemical_inhibits(vx, vy, vz) {
+                self.clear_voxel_flame(vx, vy, vz);
             }
         }
     }
@@ -293,19 +310,25 @@ impl VoxelGrid {
         for (x, y, z) in cells {
             self.ensure_gas(x, y, z);
             if let Some(cell) = self.gas.cells.get_mut(&(x, y, z)) {
-                let total = cell.total_mass().max(crate::gas::RHO_AMBIENT * volume);
-                // Volume fraction ≈ mole fraction. Add CO2 and scale others down.
-                let mut moles = 0.0;
+                let _ = volume;
+                // Design concentration is the final CO2 mole fraction.
+                // Scale the other species, then set CO2 so that fraction is exact.
                 let molar = [0.032, 0.028, 0.044, 0.028, 0.018, 0.030, 0.012];
+                let scale = (1.0 - fraction).max(0.0);
+                let mut other_moles = 0.0;
                 for i in 0..7 {
-                    moles += cell.mass[i] / molar[i];
+                    if i == CO2 {
+                        continue;
+                    }
+                    cell.mass[i] *= scale;
+                    other_moles += cell.mass[i] / molar[i];
                 }
-                let co2_moles = fraction * moles / (1.0 - fraction).max(0.05);
-                cell.mass[CO2] += co2_moles * 0.044;
-                let scale = 1.0 - fraction;
-                cell.mass[O2] *= scale;
-                cell.mass[N2] *= scale;
-                let _ = total;
+                let co2_moles = if scale > 1.0e-6 {
+                    fraction * other_moles / scale
+                } else {
+                    other_moles
+                };
+                cell.mass[CO2] = co2_moles * molar[CO2];
             }
         }
     }

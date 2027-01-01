@@ -246,6 +246,17 @@ fn co2_flooding_extinguishes_gasoline_at_nfpa_design() {
     assert!(grid.burning_count() > 0);
     // NFPA 12 Table 5.3.2.2: gasoline design concentration 34%.
     grid.flood_co2_fraction(seed, 0.34);
+    let cell = grid.gas_cell(seed.0, seed.1, seed.2);
+    let molar = [0.032f32, 0.028, 0.044, 0.028, 0.018, 0.030, 0.012];
+    let mut moles = 0.0;
+    for i in 0..7 {
+        moles += cell.mass[i] / molar[i];
+    }
+    let co2 = (cell.mass[2] / molar[2]) / moles.max(1.0e-8);
+    assert!(
+        (co2 - 0.34).abs() < 0.01,
+        "flooded CO2 mole fraction {co2} should match the 0.34 design"
+    );
     for _ in 0..10 {
         grid.step();
     }
