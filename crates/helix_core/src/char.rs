@@ -18,23 +18,13 @@ pub const HARDWOOD_CHAR_RATE_M_PER_MIN: f32 = 0.00050;
 pub const CHAR_DEPTH_CHANNEL: &str = "wood.char_depth_m";
 
 pub fn is_charring_wood(id: MaterialId) -> bool {
-    matches!(
-        id,
-        MaterialId::SOFTWOOD
-            | MaterialId::HARDWOOD
-            | MaterialId::GREEN_WOOD
-            | MaterialId::ROOT
-    )
+    char_rate_m_per_min(id) > 0.0
 }
 
 pub fn char_rate_m_per_min(id: MaterialId) -> f32 {
-    match id {
-        MaterialId::HARDWOOD => HARDWOOD_CHAR_RATE_M_PER_MIN,
-        MaterialId::SOFTWOOD | MaterialId::GREEN_WOOD | MaterialId::ROOT => {
-            SOFTWOOD_CHAR_RATE_M_PER_MIN
-        }
-        _ => 0.0,
-    }
+    crate::catalog::profile(id)
+        .map(|p| p.char_rate_m_per_min)
+        .unwrap_or(0.0)
 }
 
 /// Char depth after `minutes` of standard fire exposure.

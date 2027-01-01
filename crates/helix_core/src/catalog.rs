@@ -48,11 +48,67 @@ impl FailureMode {
     }
 }
 
+/// Authorable behavior inside one temperature band. The sim reads this
+/// label, not the material name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BandBehavior {
+    Solid,
+    Softening,
+    Plastic,
+    Melting,
+    Liquid,
+    Boiling,
+    Pyrolysis,
+    Burning,
+    Ash,
+}
+
+impl BandBehavior {
+    pub fn parse(name: &str) -> Self {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "softening" => Self::Softening,
+            "plastic" => Self::Plastic,
+            "melting" | "melt" => Self::Melting,
+            "liquid" => Self::Liquid,
+            "boiling" | "boil" => Self::Boiling,
+            "pyrolysis" | "charring" | "pyrolysis_char" => Self::Pyrolysis,
+            "burning" | "burn" => Self::Burning,
+            "ash" => Self::Ash,
+            _ => Self::Solid,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Softening => "softening",
+            Self::Plastic => "plastic",
+            Self::Melting => "melting",
+            Self::Liquid => "liquid",
+            Self::Boiling => "boiling",
+            Self::Pyrolysis => "pyrolysis",
+            Self::Burning => "burning",
+            Self::Ash => "ash",
+        }
+    }
+
+    pub fn reaction(self) -> ReactionKind {
+        match self {
+            Self::Softening => ReactionKind::Softening,
+            Self::Melting | Self::Liquid => ReactionKind::Melting,
+            Self::Boiling => ReactionKind::WaterCycle,
+            Self::Pyrolysis | Self::Burning | Self::Ash => ReactionKind::PyrolysisChar,
+            _ => ReactionKind::None,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ThermalBand {
     pub min_k: f32,
     pub max_k: f32,
     pub reaction: ReactionKind,
+    pub behavior: BandBehavior,
     pub strength_retention: f32,
     pub stiffness_retention: f32,
     pub failure_mode: FailureMode,
@@ -107,6 +163,21 @@ pub struct MaterialProfile {
     pub dna_strength_min: f32,
     pub dna_strength_max: f32,
     pub dna_grain_tilt: f32,
+    /// Surface emissivity, dimensionless, 0..1.
+    pub emissivity: f32,
+    /// Mode-I fracture toughness, Pa·√m.
+    pub fracture_toughness: f32,
+    /// ductile, brittle, grain, or soft.
+    pub ductility_class: String,
+    /// Along-grain / across-grain strength ratio. 1 is isotropic.
+    pub grain_anisotropy: f32,
+    /// Latent heat used when bound moisture boils, J/kg.
+    pub latent_moisture_j_kg: f32,
+    /// Multiplier on room-temperature k ρ c for the ignition surface stack.
+    pub ignition_inertia_scale: f32,
+    /// Optional baked 1 K strength curve, 0..2048 K. Empty means bake from bands.
+    pub curve_strength: Vec<f32>,
+    pub curve_stiffness: Vec<f32>,
 }
 
 struct BakeRow {
@@ -217,14 +288,34 @@ fn bake_profile(profile: &MaterialProfile) -> BakeRow {
     for bin in 0..BAKE_BINS {
         let t = bin as f32 * BAKE_BIN_K;
         let band = band_at(profile, t);
-        row.strength[bin] = interpolate_retention(profile, t, true);
-        row.stiffness[bin] = interpolate_retention(profile, t, false);
+        row.strength[bin] = curve_or_interpolate(profile, t, true);
+        row.stiffness[bin] = curve_or_interpolate(profile, t, false);
         row.reaction[bin] = reaction_code(band.map(|b| b.reaction).unwrap_or(ReactionKind::None));
         row.failure[bin] = band
             .map(|b| b.failure_mode)
             .unwrap_or(profile.failure_mode) as u8;
     }
     row
+}
+
+fn curve_or_interpolate(profile: &MaterialProfile, temperature_k: f32, strength: bool) -> f32 {
+    let curve = if strength {
+        &profile.curve_strength
+    } else {
+        &profile.curve_stiffness
+    };
+    if curve.len() >= BAKE_BINS {
+        let x = temperature_k.clamp(0.0, (BAKE_BINS - 1) as f32);
+        let i = x.floor() as usize;
+        let t = x - i as f32;
+        if i + 1 >= curve.len() {
+            curve[curve.len() - 1]
+        } else {
+            curve[i] + (curve[i + 1] - curve[i]) * t
+        }
+    } else {
+        interpolate_retention(profile, temperature_k, strength)
+    }
 }
 
 fn band_at(profile: &MaterialProfile, temperature_k: f32) -> Option<&ThermalBand> {
@@ -460,12 +551,23 @@ pub fn parse_helix_material_tres(text: &str) -> Result<(MaterialProfile, Materia
     let strengths = packed_f32(fields.get("band_strength").map(String::as_str).unwrap_or(""));
     let stiffness = packed_f32(fields.get("band_stiffness").map(String::as_str).unwrap_or(""));
     let failures = packed_str(fields.get("band_failure").map(String::as_str).unwrap_or(""));
+    let behaviors = packed_str(fields.get("band_behavior").map(String::as_str).unwrap_or(""));
     let mut bands = Vec::new();
     for i in 0..mins.len() {
+        let reaction = parse_reaction(reactions.get(i).map(String::as_str).unwrap_or("none"));
+        let behavior = behaviors
+            .get(i)
+            .map(|name| BandBehavior::parse(name))
+            .unwrap_or_else(|| behavior_from_reaction(reaction));
         bands.push(ThermalBand {
             min_k: mins[i],
             max_k: *maxs.get(i).unwrap_or(&mins[i]),
-            reaction: parse_reaction(reactions.get(i).map(String::as_str).unwrap_or("none")),
+            reaction: if reactions.get(i).is_some() {
+                reaction
+            } else {
+                behavior.reaction()
+            },
+            behavior,
             strength_retention: *strengths.get(i).unwrap_or(&1.0),
             stiffness_retention: *stiffness.get(i).unwrap_or(&1.0),
             failure_mode: FailureMode::parse(failures.get(i).map(String::as_str).unwrap_or("shatter")),
@@ -518,6 +620,33 @@ pub fn parse_helix_material_tres(text: &str) -> Result<(MaterialProfile, Materia
         dna_strength_min: f("dna_strength_min", 0.85),
         dna_strength_max: f("dna_strength_max", 1.15),
         dna_grain_tilt: f("dna_grain_tilt", 0.35),
+        emissivity: f("emissivity", 0.90),
+        fracture_toughness: f("fracture_toughness", 0.0),
+        ductility_class: {
+            if let Some(raw) = fields.get("ductility_class") {
+                unquote(raw)
+            } else {
+                infer_ductility(
+                    FailureMode::parse(
+                        &unquote(fields.get("failure_mode").map(String::as_str).unwrap_or("shatter")),
+                    ),
+                    f("modulus_of_rupture_pa", 0.0),
+                    class,
+                )
+            }
+        },
+        grain_anisotropy: f("grain_anisotropy", {
+            let along = material.bond_along_grain.max(1.0);
+            let across = material.bond_across_grain.max(1.0);
+            along / across
+        }),
+        latent_moisture_j_kg: f("latent_moisture_j_kg", 2.26e6),
+        ignition_inertia_scale: f(
+            "ignition_inertia_scale",
+            if material.combustible { 2.6 } else { 1.0 },
+        ),
+        curve_strength: packed_f32(fields.get("curve_strength").map(String::as_str).unwrap_or("")),
+        curve_stiffness: packed_f32(fields.get("curve_stiffness").map(String::as_str).unwrap_or("")),
     };
     Ok((profile, material))
 }
@@ -623,6 +752,14 @@ fn profile_for_builtin(mat: &Material) -> MaterialProfile {
         dna_strength_min: 0.85,
         dna_strength_max: 1.15,
         dna_grain_tilt: 0.35,
+        emissivity: 0.90,
+        fracture_toughness: 0.0,
+        ductility_class: "brittle".into(),
+        grain_anisotropy: 1.0,
+        latent_moisture_j_kg: 2.26e6,
+        ignition_inertia_scale: if mat.combustible { 2.6 } else { 1.0 },
+        curve_strength: Vec::new(),
+        curve_stiffness: Vec::new(),
     }
 }
 
@@ -804,9 +941,34 @@ fn band(
         min_k,
         max_k,
         reaction,
+        behavior: behavior_from_reaction(reaction),
         strength_retention: strength,
         stiffness_retention: stiffness,
         failure_mode: failure,
+    }
+}
+
+fn infer_ductility(failure: FailureMode, mor: f32, class: BehaviorClass) -> String {
+    if class == BehaviorClass::Soft || class == BehaviorClass::Fluid || class == BehaviorClass::Granular
+    {
+        return "soft".into();
+    }
+    match failure {
+        FailureMode::Bend if mor > 0.0 => "grain".into(),
+        FailureMode::Bend => "ductile".into(),
+        FailureMode::Split => "grain".into(),
+        FailureMode::Flow => "soft".into(),
+        _ => "brittle".into(),
+    }
+}
+
+fn behavior_from_reaction(reaction: ReactionKind) -> BandBehavior {
+    match reaction {
+        ReactionKind::Softening => BandBehavior::Softening,
+        ReactionKind::Melting => BandBehavior::Melting,
+        ReactionKind::WaterCycle => BandBehavior::Boiling,
+        ReactionKind::PyrolysisChar => BandBehavior::Pyrolysis,
+        _ => BandBehavior::Solid,
     }
 }
 
@@ -855,4 +1017,359 @@ fn glass_bands(failure: FailureMode) -> Vec<ThermalBand> {
         band(988.15, 1173.15, ReactionKind::Softening, 0.05, 0.05, FailureMode::Flow),
         band(1173.15, 2000.0, ReactionKind::Softening, 0.0, 0.0, FailureMode::Flow),
     ]
+}
+
+pub fn band_at_temperature(id: MaterialId, temperature_k: f32) -> Option<ThermalBand> {
+    let profile = profile(id)?;
+    band_at(&profile, temperature_k).cloned()
+}
+
+pub fn behavior_at(id: MaterialId, temperature_k: f32) -> BandBehavior {
+    band_at_temperature(id, temperature_k)
+        .map(|b| b.behavior)
+        .unwrap_or(BandBehavior::Solid)
+}
+
+pub fn emissivity(id: MaterialId) -> f32 {
+    profile(id).map(|p| p.emissivity).unwrap_or(0.90)
+}
+
+pub fn ignition_inertia_scale(id: MaterialId) -> f32 {
+    profile(id)
+        .map(|p| p.ignition_inertia_scale.max(0.05))
+        .unwrap_or(1.0)
+}
+
+pub fn latent_moisture(id: MaterialId) -> f32 {
+    profile(id)
+        .map(|p| {
+            if p.latent_moisture_j_kg > 0.0 {
+                p.latent_moisture_j_kg
+            } else {
+                2.26e6
+            }
+        })
+        .unwrap_or(2.26e6)
+}
+
+pub fn ductility_class(id: MaterialId) -> String {
+    profile(id)
+        .map(|p| p.ductility_class)
+        .unwrap_or_else(|| "brittle".into())
+}
+
+pub fn is_water_cycle(id: MaterialId) -> bool {
+    profile(id)
+        .map(|p| {
+            p.bands
+                .iter()
+                .any(|b| b.reaction == ReactionKind::WaterCycle || b.behavior == BandBehavior::Boiling)
+                && p.boil_point_k > 0.0
+        })
+        .unwrap_or(false)
+}
+
+/// Serialize a registered material back to HelixMaterial `.tres` text.
+pub fn profile_to_tres(id: MaterialId) -> Option<String> {
+    let profile = profile(id)?;
+    let mat = material(id)?;
+    Some(format_tres(&profile, mat))
+}
+
+pub fn format_tres(profile: &MaterialProfile, mat: &Material) -> String {
+    let mut out = String::from("[gd_resource type=\"HelixMaterial\" format=3]\n\n[resource]\n");
+    let push = |out: &mut String, key: &str, value: String| {
+        out.push_str(key);
+        out.push_str(" = ");
+        out.push_str(&value);
+        out.push('\n');
+    };
+    push(&mut out, "material_id", profile.id.0.to_string());
+    push(&mut out, "material_name", format!("\"{}\"", profile.name));
+    push(
+        &mut out,
+        "behavior_class",
+        format!("\"{}\"", mat.class.name()),
+    );
+    push(&mut out, "density", mat.density.to_string());
+    push(&mut out, "specific_heat", mat.specific_heat.to_string());
+    push(&mut out, "conductivity", mat.conductivity.to_string());
+    push(
+        &mut out,
+        "ignition_temperature",
+        mat.ignition_temperature.to_string(),
+    );
+    push(
+        &mut out,
+        "heat_of_combustion",
+        mat.heat_of_combustion.to_string(),
+    );
+    push(
+        &mut out,
+        "moisture_capacity",
+        mat.moisture_capacity.to_string(),
+    );
+    push(
+        &mut out,
+        "bond_along_grain",
+        mat.bond_along_grain.to_string(),
+    );
+    push(
+        &mut out,
+        "bond_across_grain",
+        mat.bond_across_grain.to_string(),
+    );
+    push(&mut out, "youngs_modulus", mat.youngs_modulus.to_string());
+    push(&mut out, "yield_strength", mat.yield_strength.to_string());
+    push(
+        &mut out,
+        "fracture_strength",
+        mat.fracture_strength.to_string(),
+    );
+    push(&mut out, "damping", mat.damping.to_string());
+    push(&mut out, "combustible", mat.combustible.to_string());
+    push(
+        &mut out,
+        "failure_mode",
+        format!("\"{}\"", profile.failure_mode.name()),
+    );
+    push(
+        &mut out,
+        "thermal_expansion",
+        profile.thermal_expansion.to_string(),
+    );
+    push(
+        &mut out,
+        "thermal_expansion_across",
+        profile.thermal_expansion_across.to_string(),
+    );
+    push(
+        &mut out,
+        "moisture_shrinkage",
+        profile.moisture_shrinkage.to_string(),
+    );
+    push(
+        &mut out,
+        "max_heating_k_per_s",
+        profile.rates.max_heating_k_per_s.to_string(),
+    );
+    push(
+        &mut out,
+        "max_cooling_k_per_s",
+        profile.rates.max_cooling_k_per_s.to_string(),
+    );
+    push(
+        &mut out,
+        "max_delta_t_k",
+        profile.rates.max_delta_t_k.to_string(),
+    );
+    push(&mut out, "yield_pa", profile.yield_pa.to_string());
+    push(&mut out, "ultimate_pa", profile.ultimate_pa.to_string());
+    push(&mut out, "tension_pa", profile.tension_pa.to_string());
+    push(&mut out, "compression_pa", profile.compression_pa.to_string());
+    push(&mut out, "elongation", profile.elongation.to_string());
+    push(&mut out, "hardening_pa", profile.hardening_pa.to_string());
+    push(
+        &mut out,
+        "modulus_of_rupture_pa",
+        profile.modulus_of_rupture_pa.to_string(),
+    );
+    push(&mut out, "melt_point_k", profile.melt_point_k.to_string());
+    push(&mut out, "boil_point_k", profile.boil_point_k.to_string());
+    push(
+        &mut out,
+        "latent_fusion_j_kg",
+        profile.latent_fusion_j_kg.to_string(),
+    );
+    push(
+        &mut out,
+        "latent_vapor_j_kg",
+        profile.latent_vapor_j_kg.to_string(),
+    );
+    push(
+        &mut out,
+        "char_rate_m_per_min",
+        profile.char_rate_m_per_min.to_string(),
+    );
+    push(&mut out, "sav_1_m", profile.sav_1_m.to_string());
+    push(&mut out, "packing_ratio", profile.packing_ratio.to_string());
+    push(&mut out, "thickness_m", profile.thickness_m.to_string());
+    push(
+        &mut out,
+        "moisture_of_extinction",
+        profile.moisture_of_extinction.to_string(),
+    );
+    push(
+        &mut out,
+        "resistivity_ohm_m",
+        profile.resistivity_ohm_m.to_string(),
+    );
+    push(
+        &mut out,
+        "resistivity_temp_coeff_per_k",
+        profile.resistivity_temp_coeff_per_k.to_string(),
+    );
+    push(
+        &mut out,
+        "dielectric_strength_v_m",
+        profile.dielectric_strength_v_m.to_string(),
+    );
+    push(
+        &mut out,
+        "relative_permittivity",
+        profile.relative_permittivity.to_string(),
+    );
+    push(
+        &mut out,
+        "relative_permeability",
+        profile.relative_permeability.to_string(),
+    );
+    push(&mut out, "ferromagnetic", profile.ferromagnetic.to_string());
+    push(
+        &mut out,
+        "curie_temperature_k",
+        profile.curie_temperature_k.to_string(),
+    );
+    push(
+        &mut out,
+        "dna_moisture_min",
+        profile.dna_moisture_min.to_string(),
+    );
+    push(
+        &mut out,
+        "dna_moisture_max",
+        profile.dna_moisture_max.to_string(),
+    );
+    push(
+        &mut out,
+        "dna_density_jitter",
+        profile.dna_density_jitter.to_string(),
+    );
+    push(
+        &mut out,
+        "dna_strength_min",
+        profile.dna_strength_min.to_string(),
+    );
+    push(
+        &mut out,
+        "dna_strength_max",
+        profile.dna_strength_max.to_string(),
+    );
+    push(&mut out, "dna_grain_tilt", profile.dna_grain_tilt.to_string());
+    push(&mut out, "emissivity", profile.emissivity.to_string());
+    push(
+        &mut out,
+        "fracture_toughness",
+        profile.fracture_toughness.to_string(),
+    );
+    push(
+        &mut out,
+        "ductility_class",
+        format!("\"{}\"", profile.ductility_class),
+    );
+    push(
+        &mut out,
+        "grain_anisotropy",
+        profile.grain_anisotropy.to_string(),
+    );
+    push(
+        &mut out,
+        "latent_moisture_j_kg",
+        profile.latent_moisture_j_kg.to_string(),
+    );
+    push(
+        &mut out,
+        "ignition_inertia_scale",
+        profile.ignition_inertia_scale.to_string(),
+    );
+    if !profile.aliases.is_empty() {
+        let aliases = profile
+            .aliases
+            .iter()
+            .map(|a| format!("\"{a}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        push(
+            &mut out,
+            "aliases",
+            format!("PackedStringArray({aliases})"),
+        );
+    }
+    let mins = join_f32(profile.bands.iter().map(|b| b.min_k));
+    let maxs = join_f32(profile.bands.iter().map(|b| b.max_k));
+    let reactions = profile
+        .bands
+        .iter()
+        .map(|b| format!("\"{}\"", b.reaction.name()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let behaviors = profile
+        .bands
+        .iter()
+        .map(|b| format!("\"{}\"", b.behavior.name()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let strengths = join_f32(profile.bands.iter().map(|b| b.strength_retention));
+    let stiffness = join_f32(profile.bands.iter().map(|b| b.stiffness_retention));
+    let failures = profile
+        .bands
+        .iter()
+        .map(|b| format!("\"{}\"", b.failure_mode.name()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    push(&mut out, "band_min_k", format!("PackedFloat32Array({mins})"));
+    push(&mut out, "band_max_k", format!("PackedFloat32Array({maxs})"));
+    push(
+        &mut out,
+        "band_reaction",
+        format!("PackedStringArray({reactions})"),
+    );
+    push(
+        &mut out,
+        "band_behavior",
+        format!("PackedStringArray({behaviors})"),
+    );
+    push(
+        &mut out,
+        "band_strength",
+        format!("PackedFloat32Array({strengths})"),
+    );
+    push(
+        &mut out,
+        "band_stiffness",
+        format!("PackedFloat32Array({stiffness})"),
+    );
+    push(
+        &mut out,
+        "band_failure",
+        format!("PackedStringArray({failures})"),
+    );
+    if profile.curve_strength.len() >= BAKE_BINS {
+        push(
+            &mut out,
+            "curve_strength",
+            format!(
+                "PackedFloat32Array({})",
+                join_f32(profile.curve_strength.iter().copied())
+            ),
+        );
+    }
+    if profile.curve_stiffness.len() >= BAKE_BINS {
+        push(
+            &mut out,
+            "curve_stiffness",
+            format!(
+                "PackedFloat32Array({})",
+                join_f32(profile.curve_stiffness.iter().copied())
+            ),
+        );
+    }
+    out
+}
+
+fn join_f32(values: impl Iterator<Item = f32>) -> String {
+    values
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
 }

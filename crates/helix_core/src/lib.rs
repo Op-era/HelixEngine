@@ -3,6 +3,8 @@
 //! This crate has no Godot dependency. The GDExtension crate wraps [`VoxelGrid`].
 
 pub mod bond;
+pub mod authoring;
+pub mod bench;
 pub mod catalog;
 pub mod char;
 pub mod debris;

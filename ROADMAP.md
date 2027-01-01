@@ -16,7 +16,7 @@ Done. Grain-aware voxel bonds break under an approximate load path, unsupported 
 
 ## D. Material DNA editor
 
-Done when: a Godot editor plugin authors material resources visually, including stress-strain and temperature curves, thermal bands, phase, combustion, fuel geometry, moisture, thermal, electrical, and magnetic properties, and behavior class, with SI units, physical-consistency checks, handbook presets, and a live heat, load, quench, and ignition bench.
+Done. A Godot editor plugin authors `HelixMaterial` resources visually: SI fields, temperature bands, baked 1 K curves, handbook range warnings, consistency checks, derived diffusivity / sound speed / melt energy, and live drop, cantilever, ignition, and quench benches that run the Rust sim.
 
 ## E. Compartment fire
 

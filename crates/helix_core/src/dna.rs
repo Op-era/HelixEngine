@@ -125,6 +125,17 @@ pub struct DnaRanges {
 impl DnaRanges {
     pub fn for_material(id: MaterialId) -> Self {
         let capacity = material(id).map(|m| m.moisture_capacity).unwrap_or(0.0);
+        if let Some(profile) = crate::catalog::profile(id) {
+            return Self {
+                moisture_min: profile.dna_moisture_min,
+                moisture_max: profile.dna_moisture_max.min(capacity.max(profile.dna_moisture_max)),
+                density_jitter: profile.dna_density_jitter,
+                strength_min: profile.dna_strength_min,
+                strength_max: profile.dna_strength_max,
+                grain_tilt: profile.dna_grain_tilt,
+                base_grain: [1.0, 0.0, 0.0],
+            };
+        }
         Self {
             moisture_min: 0.0,
             moisture_max: capacity,
@@ -185,14 +196,24 @@ pub fn generate_voxel_dna(
         char_fraction: 0.0,
         burning: false,
         phase: initial_phase(id),
-        liquid_frac: if id == MaterialId::WATER { 1.0 } else { 0.0 },
+        liquid_frac: if starts_liquid(id) { 1.0 } else { 0.0 },
         vapor_frac: 0.0,
         reaction: 0.0,
     }
 }
 
+fn starts_liquid(id: MaterialId) -> bool {
+    if let Some(melt) = crate::response::melt_point(id) {
+        let boil = crate::response::boil_point(id).unwrap_or(f32::INFINITY);
+        return AMBIENT_K >= melt && AMBIENT_K < boil;
+    }
+    material(id)
+        .map(|m| m.class == BehaviorClass::Fluid)
+        .unwrap_or(false)
+}
+
 fn initial_phase(id: MaterialId) -> crate::response::Phase {
-    if id == MaterialId::WATER {
+    if starts_liquid(id) {
         crate::response::Phase::Liquid
     } else {
         crate::response::Phase::Solid
@@ -221,7 +242,7 @@ pub fn nominal_voxel_dna(id: MaterialId, voxel_size: f32) -> VoxelDna {
         char_fraction: 0.0,
         burning: false,
         phase: initial_phase(id),
-        liquid_frac: if id == MaterialId::WATER { 1.0 } else { 0.0 },
+        liquid_frac: if starts_liquid(id) { 1.0 } else { 0.0 },
         vapor_frac: 0.0,
         reaction: 0.0,
     }

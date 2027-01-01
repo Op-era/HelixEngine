@@ -12,5 +12,9 @@ common/physics_ticks_per_second=60
 common/physics_interpolation=true
 3d/default_gravity=9.81
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/helix_engine/plugin.cfg")
+
 [rendering]
 renderer/rendering_method="forward_plus"

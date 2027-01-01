@@ -8,8 +8,8 @@ This repository used to be a standalone Rust/`wgpu` sketch with its own window, 
 
 ```
 crates/helix_core     pure Rust: materials, DNA, chunks, heat, bonds, weather, plants, fracture
-crates/helix_gdext    godot-rust (gdext) classes HelixVoxelGrid, HelixPlantGenome, and HelixPlant
-addons/helix_engine   drop-in Godot addon (.gdextension + staged libraries)
+crates/helix_gdext    godot-rust (gdext) classes HelixVoxelGrid, HelixMaterial, HelixMaterialLibrary, HelixPlantGenome, and HelixPlant
+addons/helix_engine   drop-in Godot addon (.gdextension, staged libraries, material resources, editor plugin)
 demo/                 small Godot project that loads the addon
 ```
 
@@ -186,13 +186,18 @@ The demo enables Jolt, 60 Hz physics, and physics interpolation. A wooden post-a
 2. From this repository, run `bash scripts/build_addon.sh release` (or `debug`).
 3. Copy `addons/helix_engine` into the Godot project so the path is `res://addons/helix_engine/helix_engine.gdextension`.
 4. Open the project once, or add that path to `.godot/extension_list.cfg`.
-5. Use `HelixVoxelGrid`, `HelixPlantGenome`, and `HelixPlant` from GDScript.
+5. Enable the HelixEngine plugin in Project Settings if you want the Material DNA dock.
+6. Use `HelixVoxelGrid`, `HelixMaterial`, `HelixMaterialLibrary`, `HelixPlantGenome`, and `HelixPlant` from GDScript.
 
 The checked-in `.gdextension` targets Godot 4.4 API compatibility, so the same library loads on 4.4 and later, including the 4.8 editor used for the proof run.
 
 ### GDScript surface
 
 `HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`.
+
+`HelixMaterial`: `register`, `to_tres_text`, `from_tres_text`, `bake_curves_from_samples`, `warnings`, `derived`. Every sim property is an exported SI field, including emissivity, latent moisture heat, fuel geometry, mechanical limits, fracture toughness, ductility class, grain anisotropy, thermal expansion, rate limits, phase temperatures, electrical and magnetic data, ordered temperature bands, and optional 1 K strength/stiffness curves.
+
+`HelixMaterialLibrary`: `load_tres`, `load_preset`, `preset_names`, `tres_for`, `warnings_for`, `derived_for`, `run_drop`, `run_cantilever`, `run_ignition`, `run_quench`, `run_melt`.
 
 `HelixPlantGenome`: `from_species`, `species`, `set_genes`, `environment_stress`.
 
@@ -208,6 +213,7 @@ bash scripts/build_addon.sh debug
 godot --headless --path demo --script res://proof.gd
 godot --headless --path demo --script res://headless_test.gd
 godot --headless --path demo --script res://fracture.gd
+godot --headless --path demo --script res://authoring.gd
 godot --headless --path demo --script res://demo_run.gd
 godot --headless --path demo --quit-after 3
 ```
@@ -290,13 +296,53 @@ Failure is one bond mechanism with per-material parameters. Ductile metals use a
 
 Moisture boiling holds a voxel near 373.15 K and moves the evaporated mass into neighboring air as vapor. Fuel burnout, timelag, and spread read surface-area-to-volume ratio, packing, and thickness. The short-grass spread coefficient is calibrated so the fuel-model-1 case lands on the Rothermel rate; the test still compares that rate with an independent Rothermel evaluation.
 
+## Authoring a material
+
+Enable the HelixEngine plugin. The Material DNA dock lists the built-in presets, groups every field with its SI unit, and shows a temperature-band timeline you can drag. Strength and stiffness curves bake to the existing 1 K lookup arrays from 0 to 2048 K. Apply registers the resource with the Rust catalog. Save writes `addons/helix_engine/materials/<name>.tres`.
+
+Each band has a range and a behavior: `solid`, `softening`, `plastic`, `melting`, `liquid`, `boiling`, `pyrolysis`, `burning`, or `ash`. The sim reads those bands and the material fields. It does not switch on the material name. Tempered glass and annealed glass are two resources: same soda-lime chemistry, different `max_delta_t_k` quench limits.
+
+Out-of-range handbook values warn. They do not block a save. The dock also warns when bands overlap or leave gaps, when the melt point is not below the boil point, and when specific heat is not positive. Derived numbers update live: thermal diffusivity `k / (ρ c)`, speed of sound `sqrt(E / ρ)`, and melt energy per kilogram.
+
+Run benches runs the real Rust sim on the selected material: a 1 m drop, a cantilever loaded to failure, ignition at 25 and 50 kW/m², and a quench.
+
+![Helix Material DNA dock](docs/helix_material_dock.png)
+
+A custom material can be built from GDScript, saved, loaded, and run:
+
+```gdscript
+var mat := HelixMaterial.new()
+mat.material_name = "lead"
+mat.density = 11340.0
+mat.specific_heat = 129.0
+mat.conductivity = 35.3
+mat.melt_point_k = 600.65
+mat.latent_fusion_j_kg = 23070.0
+mat.register()
+```
+
+Lead melt and latent-heat sources: CRC Handbook / Engineering ToolBox, melting point 327.5 °C (600.65 K) and latent heat of fusion 23.07 kJ/kg.
+
+Independent checks added with this editor, measured on the development VM:
+
+| Check | Result |
+| --- | --- |
+| Softwood cantilever, 4 geometries, Wood Handbook MOR 85.5 MPa only | 8×0.05 m: 4452.179 N vs 4453.125 N; 4×0.05 m: 8904.359 N vs 8906.250 N; 8×0.10 m: 17808.717 N vs 17812.500 N; 6×0.04 m: 3799.193 N vs 3800.000 N. Length scale 2.000, section scale 4.000 |
+| Concrete block loaded to failure | tension 7498.6 N / 2.999 MPa; compression 74986.4 N / 29.995 MPa |
+| Hardwood ignition vs Babrauskas red oak, not the Douglas-fir fit set | 25 kW/m²: 484.350 s vs 216 s, error 124%; 50 kW/m²: 56.600 s vs 24.3 s, error 133% |
+| Fuel model 2, 8% moisture, 5 mi/h, not the FM1 calibration | measured 0.3767 m/s; independent Rothermel 0.3991 m/s (5.6%); Anderson 35 ch/h = 0.1956 m/s (92.6%) |
+| Lead round trip | melt 600.65 K; plateau 57.599 s vs 57.675 s, error 0.13% |
+
+The red-oak ignition times are longer than the cone-calorimeter data. The 0.65 mm drying skin and the 2.6 ignition-inertia scale were fitted to Douglas-fir / particle board, not to this oak set. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
+
 ## Pull requests
 
 | Milestone | PR | Status |
 | --- | --- | --- |
 | A. Foundation | [#1](https://github.com/Op-era/HelixEngine/pull/1) | merged |
 | B. Plant growth | [#2](https://github.com/Op-era/HelixEngine/pull/2) | merged |
-| C. Structural fracture | [#3](https://github.com/Op-era/HelixEngine/pull/3) | open |
+| C. Structural fracture | [#3](https://github.com/Op-era/HelixEngine/pull/3) | merged |
+| D. Material DNA editor | this PR | open |
 
 Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 
