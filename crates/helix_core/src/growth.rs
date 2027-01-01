@@ -61,6 +61,8 @@ pub struct Plant {
     pub tilt_rad: f32,
     pub snow_kg: f32,
     pub failure: FailureMode,
+    /// True after the failed shoot has already become debris.
+    pub detached: bool,
     pub voxels: Vec<[i32; 3]>,
 }
 
@@ -88,6 +90,7 @@ impl Plant {
             tilt_rad: 0.0,
             snow_kg: 0.0,
             failure: FailureMode::None,
+            detached: false,
             voxels: Vec::new(),
         }
     }
@@ -710,14 +713,19 @@ fn voxelize_plant(grid: &mut VoxelGrid, id: u32) {
     let mut placed = Vec::new();
 
     place_roots(grid, &plant, dx, &mut placed);
-    if plant.sprouted() && plant.gdd >= plant.genome.biology().gdd_emerge * 0.5 {
+    let sprouted_shoot = plant.sprouted() && plant.gdd >= plant.genome.biology().gdd_emerge * 0.5;
+    if plant.failure == FailureMode::None && sprouted_shoot {
         place_shoot(grid, &plant, dx, &mut placed);
-    }
-
-    if plant.failure == FailureMode::Toppled {
-        detach_toppled(grid, &plant, &mut placed);
+    } else if plant.failure != FailureMode::None && !plant.detached && sprouted_shoot {
+        place_shoot(grid, &plant, dx, &mut placed);
+        if plant.failure == FailureMode::Toppled {
+            detach_toppled(grid, &plant, &mut placed);
+        } else {
+            detach_snapped(grid, &plant, &mut placed);
+        }
+        grid.plants.plants[index].detached = true;
     } else if plant.failure == FailureMode::Snapped {
-        detach_snapped(grid, &plant, &mut placed);
+        place_stump(grid, &plant, dx, &mut placed);
     }
 
     grid.plants.plants[index].voxels = placed;
@@ -989,6 +997,24 @@ fn place_grass_canopy(
                 placed,
             );
         }
+    }
+    let _ = dx;
+}
+
+fn place_stump(grid: &mut VoxelGrid, plant: &Plant, dx: f32, placed: &mut Vec<[i32; 3]>) {
+    let break_y = plant.y + 2;
+    let base_y = plant.y + 1;
+    for y in base_y..=break_y {
+        put_plant_voxel(
+            grid,
+            plant.x,
+            y,
+            plant.z,
+            MaterialId::GREEN_WOOD,
+            RegionId::PLANT_STEM,
+            [0.0, 1.0, 0.0],
+            placed,
+        );
     }
     let _ = dx;
 }

@@ -262,7 +262,7 @@ Structural fracture, measured on the development VM:
 | Debris mass of a detached 6-voxel cluster | 47.8125 kg, equal to summed voxel mass |
 | Softwood char depth after 30 min standard fire | 19.500 mm vs 19.5 mm |
 | Steel cantilever capacity at 873.15 K | 9791.667 N / 20833.334 N = 0.470 |
-| 100k-voxel house, remove one voxel, rebuild support/fracture | debug 391 ms, budget 750 ms; release 52 ms |
+| 100k-voxel house, remove one voxel, rebuild support/fracture | debug 543 ms, budget 750 ms; release 52 ms |
 | Godot fall from 1 m | 0.457 s vs sqrt(2h/g) 0.452 s, error 1.21% |
 
 ## Pull requests

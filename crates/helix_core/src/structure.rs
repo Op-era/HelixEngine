@@ -378,7 +378,8 @@ struct LatticeBond {
 struct Lattice {
     min: [i32; 3],
     size: [i32; 3],
-    index: Vec<i32>,
+    dense: Vec<i32>,
+    sparse: HashMap<(i32, i32, i32), usize>,
     coords: Vec<[i32; 3]>,
     dna: Vec<crate::dna::VoxelDna>,
     char_depth: Vec<f32>,
@@ -397,7 +398,8 @@ impl Lattice {
             return Self {
                 min: [0; 3],
                 size: [0; 3],
-                index: Vec::new(),
+                dense: Vec::new(),
+                sparse: HashMap::new(),
                 coords: Vec::new(),
                 dna: Vec::new(),
                 char_depth: Vec::new(),
@@ -418,7 +420,21 @@ impl Lattice {
             }
         }
         let size = [max[0] - min[0] + 1, max[1] - min[1] + 1, max[2] - min[2] + 1];
-        let mut index = vec![-1; (size[0] * size[1] * size[2]) as usize];
+        let volume = (size[0] as i64) * (size[1] as i64) * (size[2] as i64);
+        // Dense lookup stays cheap for a compact house. A sparse map is used
+        // when occupied voxels sit far apart, so the bounding box cannot
+        // allocate gigabytes.
+        let use_dense = volume > 0 && volume <= 2_000_000;
+        let mut dense = if use_dense {
+            vec![-1; volume as usize]
+        } else {
+            Vec::new()
+        };
+        let mut sparse = if use_dense {
+            HashMap::new()
+        } else {
+            HashMap::with_capacity(voxels.len())
+        };
         let mut coords = Vec::new();
         let mut dna_cache = Vec::new();
         let mut char_cache = Vec::new();
@@ -430,8 +446,12 @@ impl Lattice {
             {
                 continue;
             }
-            let slot = coords.len() as i32;
-            index[Self::offset(min, size, v)] = slot;
+            let slot = coords.len();
+            if use_dense {
+                dense[Self::offset(min, size, v)] = slot as i32;
+            } else {
+                sparse.insert((v[0], v[1], v[2]), slot);
+            }
             coords.push(v);
             char_cache.push(grid.char_depth(v[0], v[1], v[2]));
             dna_cache.push(dna);
@@ -440,7 +460,8 @@ impl Lattice {
         let mut lattice = Self {
             min,
             size,
-            index,
+            dense,
+            sparse,
             coords,
             dna: dna_cache,
             char_depth: char_cache,
@@ -463,19 +484,23 @@ impl Lattice {
     }
 
     fn lookup(&self, v: [i32; 3]) -> Option<usize> {
-        if self.size[0] == 0 {
-            return None;
-        }
-        for a in 0..3 {
-            if v[a] < self.min[a] || v[a] >= self.min[a] + self.size[a] {
+        if !self.dense.is_empty() {
+            if self.size[0] == 0 {
                 return None;
             }
-        }
-        let slot = self.index[Self::offset(self.min, self.size, v)];
-        if slot < 0 {
-            None
+            for a in 0..3 {
+                if v[a] < self.min[a] || v[a] >= self.min[a] + self.size[a] {
+                    return None;
+                }
+            }
+            let slot = self.dense[Self::offset(self.min, self.size, v)];
+            if slot < 0 {
+                None
+            } else {
+                Some(slot as usize)
+            }
         } else {
-            Some(slot as usize)
+            self.sparse.get(&(v[0], v[1], v[2])).copied()
         }
     }
 
@@ -679,11 +704,21 @@ fn connected_components(grid: &VoxelGrid, cells: &[[i32; 3]]) -> Vec<Vec<[i32; 3
             cluster.push([x, y, z]);
             for (dx, dy, dz) in NEIGHBORS {
                 let n = (x + dx, y + dy, z + dz);
-                if set.contains(&n) && seen.insert(n) {
-                    if grid.get_material(n.0, n.1, n.2) != MaterialId::EMPTY {
-                        q.push_back(n);
-                    }
+                if !set.contains(&n) || seen.contains(&n) {
+                    continue;
                 }
+                if grid.get_material(n.0, n.1, n.2) == MaterialId::EMPTY {
+                    continue;
+                }
+                // Only intact bonds keep detached voxels in one rigid cluster.
+                if grid.broken_bonds.contains(&BondKey::new([x, y, z], [n.0, n.1, n.2])) {
+                    continue;
+                }
+                if neighbor_bond_strength(grid, [x, y, z], [n.0, n.1, n.2]) <= 1.0 {
+                    continue;
+                }
+                seen.insert(n);
+                q.push_back(n);
             }
         }
         clusters.push(cluster);

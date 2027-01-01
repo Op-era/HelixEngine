@@ -198,6 +198,28 @@ fn charred_post_drops_the_beam_above() {
 }
 
 #[test]
+fn broken_bond_splits_unsupported_neighbors_into_separate_debris() {
+    let mut grid = VoxelGrid::new(0.25);
+    grid.set_gravity_enabled(false);
+    for x in 0..6 {
+        grid.set_material(x, 2, 0, MaterialId::SOFTWOOD);
+    }
+    grid.broken_bonds
+        .insert(helix_core::BondKey::new([2, 2, 0], [3, 2, 0]));
+    let report = grid.step_fracture();
+    println!(
+        "SPLIT debris={} detached={:?} sizes={:?}",
+        grid.debris.len(),
+        report.detached,
+        grid.debris.iter().map(|c| c.voxel_count()).collect::<Vec<_>>()
+    );
+    assert!(
+        grid.debris.len() >= 2,
+        "a broken bond should split unsupported voxels into separate debris"
+    );
+}
+
+#[test]
 fn melted_steel_has_no_bond_strength() {
     let mut grid = VoxelGrid::new(0.05);
     grid.set_material(0, 1, 0, MaterialId::STEEL);
