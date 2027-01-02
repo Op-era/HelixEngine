@@ -20,7 +20,13 @@ Done. A Godot editor plugin authors `HelixMaterial` resources visually: SI field
 
 ## E. Compartment fire
 
-Done when: combustion consumes oxygen in air voxels, burning becomes ventilation-limited, smoldering and backdraft occur, a hot smoke layer can flash over near 500-600 °C and about 20 kW/m² at the floor, radiation is a first-class heat mode, smoke carries soot, CO, and visibility, incandescence follows blackbody color, fuel-specific chemistry covers grease-water eruption and metal fires worsened by water, gas leaks and BLEVE can fail pressure vessels, water flows, pools, and soaks in, and a hose applies reaction force.
+### E1. Ignition and compartment fire core
+
+Done when: piloted ignition matches cone-calorimeter times for softwood, red oak, and PMMA within 25% from temperature-dependent properties rather than a species fudge; air voxels carry O2, N2, CO2, CO, water vapor, fuel vapor, and soot only where the gas differs from ambient; combustion is limited by oxygen and Huggett's 13.1 MJ/kg; flaming stops near 14% O2 while smoldering continues; a sealed room can go fuel-rich; opening a door can backdraft; a hot upper layer can flash over near 500-600 °C or 20 kW/m² at the floor; water, CO2, dry chemical, and foam extinguish by different mechanisms; and water on hot oil spreads the fire while foam reduces it.
+
+### E2. Smoke, leaks, and flowing water
+
+Done when: smoke is rendered as a volumetric medium with visibility and incandescence, gas leaks and BLEVE can fail pressure vessels, water flows, pools, and soaks in, and a hose applies reaction force.
 
 ## F. Atmosphere and weather
 

@@ -218,6 +218,9 @@ const BUILTIN_RESOURCES: &[&str] = &[
     include_str!("../../../addons/helix_engine/materials/air.tres"),
     include_str!("../../../addons/helix_engine/materials/copper.tres"),
     include_str!("../../../addons/helix_engine/materials/pvc.tres"),
+    include_str!("../../../addons/helix_engine/materials/pmma.tres"),
+    include_str!("../../../addons/helix_engine/materials/oil.tres"),
+    include_str!("../../../addons/helix_engine/materials/gasoline.tres"),
 ];
 
 impl Catalog {
@@ -641,10 +644,7 @@ pub fn parse_helix_material_tres(text: &str) -> Result<(MaterialProfile, Materia
             along / across
         }),
         latent_moisture_j_kg: f("latent_moisture_j_kg", 2.26e6),
-        ignition_inertia_scale: f(
-            "ignition_inertia_scale",
-            if material.combustible { 2.6 } else { 1.0 },
-        ),
+        ignition_inertia_scale: f("ignition_inertia_scale", 1.0),
         curve_strength: packed_f32(fields.get("curve_strength").map(String::as_str).unwrap_or("")),
         curve_stiffness: packed_f32(fields.get("curve_stiffness").map(String::as_str).unwrap_or("")),
     };
@@ -757,7 +757,7 @@ fn profile_for_builtin(mat: &Material) -> MaterialProfile {
         ductility_class: "brittle".into(),
         grain_anisotropy: 1.0,
         latent_moisture_j_kg: 2.26e6,
-        ignition_inertia_scale: if mat.combustible { 2.6 } else { 1.0 },
+        ignition_inertia_scale: 1.0,
         curve_strength: Vec::new(),
         curve_stiffness: Vec::new(),
     }

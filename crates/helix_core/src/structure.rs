@@ -110,6 +110,32 @@ impl VoxelGrid {
         out
     }
 
+    /// Occupied voxels whose chunk is awake. Sleeping ambient regions are skipped.
+    pub fn awake_voxels(&self) -> Vec<[i32; 3]> {
+        let mut out = Vec::new();
+        for (coord, chunk) in &self.chunks {
+            if chunk.sleeping {
+                continue;
+            }
+            for lz in 0..crate::grid::CHUNK_SIZE {
+                for ly in 0..crate::grid::CHUNK_SIZE {
+                    for lx in 0..crate::grid::CHUNK_SIZE {
+                        let i = crate::grid::local_index(lx, ly, lz);
+                        if chunk.material[i] == 0 {
+                            continue;
+                        }
+                        out.push([
+                            coord.x * crate::grid::CHUNK_SIZE + lx,
+                            coord.y * crate::grid::CHUNK_SIZE + ly,
+                            coord.z * crate::grid::CHUNK_SIZE + lz,
+                        ]);
+                    }
+                }
+            }
+        }
+        out
+    }
+
     pub fn occupied_count(&self) -> usize {
         self.chunks
             .values()

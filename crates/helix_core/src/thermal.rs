@@ -122,7 +122,47 @@ impl VoxelGrid {
 
     /// Apply thermal stress, shock cracking, drying checks, and glass sag.
     pub fn step_thermal_mechanics(&mut self, dt: f32) {
-        let voxels = self.occupied_voxels();
+        let mut voxels = Vec::new();
+        for (coord, chunk) in &self.chunks {
+            if chunk.sleeping {
+                continue;
+            }
+            for lz in 0..crate::grid::CHUNK_SIZE {
+                for ly in 0..crate::grid::CHUNK_SIZE {
+                    for lx in 0..crate::grid::CHUNK_SIZE {
+                        let i = crate::grid::local_index(lx, ly, lz);
+                        if chunk.material[i] == 0 {
+                            continue;
+                        }
+                        let burning = chunk.flags[i] & crate::grid::FLAG_BURNING != 0;
+                        if !burning
+                            && (chunk.temperature[i] - self.ambient_k).abs() <= self.sleep_delta_k
+                        {
+                            continue;
+                        }
+                        let x = coord.x * crate::grid::CHUNK_SIZE + lx;
+                        let y = coord.y * crate::grid::CHUNK_SIZE + ly;
+                        let z = coord.z * crate::grid::CHUNK_SIZE + lz;
+                        voxels.push([x, y, z]);
+                        // Thermal shock is the gradient. The cold voxel against
+                        // this hot one has to be checked even when it is still
+                        // at ambient, or the interface never cracks.
+                        for (dx, dy, dz) in
+                            [(-1, 0, 0), (1, 0, 0), (0, -1, 0), (0, 1, 0), (0, 0, -1), (0, 0, 1)]
+                        {
+                            let nx = x + dx;
+                            let ny = y + dy;
+                            let nz = z + dz;
+                            if self.get_material(nx, ny, nz) != MaterialId::EMPTY {
+                                voxels.push([nx, ny, nz]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        voxels.sort_unstable();
+        voxels.dedup();
         for [x, y, z] in &voxels {
             self.ensure_thermal_reference(*x, *y, *z);
         }

@@ -118,7 +118,7 @@ pub struct FaceHeat {
     pub flux: f32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct VoxelGrid {
     pub voxel_size: f32,
     pub sim_hz: f32,
@@ -162,6 +162,45 @@ pub struct VoxelGrid {
     pub structure_dirty: bool,
     /// Cached supported voxels from the last full support flood.
     pub support_cache: HashSet<(i32, i32, i32)>,
+    /// Sparse gas. Ambient cells are absent until perturbed.
+    pub gas: crate::gas::GasField,
+    pub compartment: crate::compartment::CompartmentState,
+    pub last_hrr_w: f32,
+    pub peak_overpressure_pa: f32,
+    pub backdraft_event: bool,
+    pub flashover_event: bool,
+    pub inhibit_s: f32,
+    /// Dry-chemical cloud centre. Inhibition applies only inside `inhibit_radius_m`.
+    pub inhibit_origin: Option<(i32, i32, i32)>,
+    pub inhibit_radius_m: f32,
+    pub foam_cover: f32,
+    pub foam_area_m2: f32,
+    /// Foam blanket depth on a liquid-fuel voxel, metres.
+    pub foam_depth_m: HashMap<(i32, i32, i32), f32>,
+    /// Distance the backdraft flame has travelled from the opening, metres.
+    pub backdraft_flame_m: f32,
+    pub backdraft_active: bool,
+    /// Door is open, fuel-rich gas is mixing with the gravity current, and
+    /// the mixed layer has not yet ignited.
+    pub backdraft_mixing: bool,
+    pub backdraft_mix_s: f32,
+    pub backdraft_ignition_delay_s: f32,
+    pub backdraft_origin: Option<(i32, i32, i32)>,
+    pub fireball_fuel_kg: f32,
+    pub fireball_reach_m: f32,
+    /// True after an open room has vented below 500 Pa, so the stored
+    /// overpressure of the previously sealed room is not counted as the backdraft peak.
+    pub backdraft_vented: bool,
+    pub was_sealed: bool,
+    pub slopover_area_m2: f32,
+    /// Oxygen drawn in through openings on the last gas step, kg.
+    pub opening_o2_in_kg: f32,
+    /// Burning or smoldering voxels. Combustion walks this list, not the house.
+    pub burning_voxels: HashSet<(i32, i32, i32)>,
+    pub smolder_voxels: HashSet<(i32, i32, i32)>,
+    /// Sim tick counter used to run moisture and thermal mechanics at 5 Hz.
+    pub tick_index: u32,
+    pub bounds_cache: std::sync::Mutex<Option<Option<([i32; 3], [i32; 3])>>>,
 }
 
 impl Default for VoxelGrid {
@@ -204,6 +243,34 @@ impl VoxelGrid {
             moisture_ref: HashMap::new(),
             structure_dirty: true,
             support_cache: HashSet::new(),
+            gas: crate::gas::GasField::new(),
+            compartment: crate::compartment::CompartmentState::default(),
+            last_hrr_w: 0.0,
+            peak_overpressure_pa: 0.0,
+            backdraft_event: false,
+            flashover_event: false,
+            inhibit_s: 0.0,
+            inhibit_origin: None,
+            inhibit_radius_m: 0.0,
+            foam_cover: 0.0,
+            foam_area_m2: 0.0,
+            foam_depth_m: HashMap::new(),
+            backdraft_flame_m: 0.0,
+            backdraft_active: false,
+            backdraft_mixing: false,
+            backdraft_mix_s: 0.0,
+            backdraft_ignition_delay_s: 0.0,
+            backdraft_origin: None,
+            fireball_fuel_kg: 0.0,
+            fireball_reach_m: 0.0,
+            backdraft_vented: false,
+            was_sealed: true,
+            slopover_area_m2: 0.0,
+            opening_o2_in_kg: 0.0,
+            burning_voxels: HashSet::new(),
+            smolder_voxels: HashSet::new(),
+            tick_index: 0,
+            bounds_cache: std::sync::Mutex::new(None),
         }
     }
 
@@ -264,6 +331,14 @@ impl VoxelGrid {
         }
         chunk.flags[index] = flags;
         chunk.sleeping = false;
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = None;
+        }
+        if dna.burning {
+            self.burning_voxels.insert((x, y, z));
+        } else {
+            self.burning_voxels.remove(&(x, y, z));
+        }
     }
 
     pub fn get_material(&self, x: i32, y: i32, z: i32) -> MaterialId {
@@ -344,6 +419,29 @@ impl VoxelGrid {
         }
     }
 
+    pub fn set_fuel_mass(&mut self, x: i32, y: i32, z: i32, mass_kg: f32) {
+        if self.get_material(x, y, z) == MaterialId::EMPTY {
+            return;
+        }
+        let (coord, index) = split_coord(x, y, z);
+        if let Some(chunk) = self.chunks.get_mut(&coord) {
+            chunk.fuel_mass[index] = mass_kg.max(0.0);
+        }
+    }
+
+    pub fn dry_chemical_inhibits(&self, x: i32, y: i32, z: i32) -> bool {
+        if self.inhibit_s <= 0.0 {
+            return false;
+        }
+        let Some((ox, oy, oz)) = self.inhibit_origin else {
+            return false;
+        };
+        let dx = (x - ox) as f32 * self.voxel_size;
+        let dy = (y - oy) as f32 * self.voxel_size;
+        let dz = (z - oz) as f32 * self.voxel_size;
+        dx * dx + dy * dy + dz * dz <= self.inhibit_radius_m * self.inhibit_radius_m
+    }
+
     pub fn set_moisture(&mut self, x: i32, y: i32, z: i32, moisture: f32) {
         if self.get_material(x, y, z) == MaterialId::EMPTY {
             return;
@@ -414,6 +512,10 @@ impl VoxelGrid {
         }
         self.pinned.remove(&(x, y, z));
         self.anchors.remove(&(x, y, z));
+        self.burning_voxels.remove(&(x, y, z));
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = None;
+        }
     }
 
     pub fn set_region(&mut self, x: i32, y: i32, z: i32, region: crate::dna::RegionId) {
@@ -532,7 +634,42 @@ impl VoxelGrid {
             .and_then(|c| c.extras.vector(channel, index))
     }
 
+    /// Bounds of occupied chunks, expanded to the chunk faces. Cheap enough
+    /// to call from the gas halo without scanning every voxel.
+    pub fn chunk_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
+        let mut min = [i32::MAX; 3];
+        let mut max = [i32::MIN; 3];
+        let mut any = false;
+        for coord in self.chunks.keys() {
+            any = true;
+            min[0] = min[0].min(coord.x * CHUNK_SIZE);
+            min[1] = min[1].min(coord.y * CHUNK_SIZE);
+            min[2] = min[2].min(coord.z * CHUNK_SIZE);
+            max[0] = max[0].max(coord.x * CHUNK_SIZE + CHUNK_SIZE - 1);
+            max[1] = max[1].max(coord.y * CHUNK_SIZE + CHUNK_SIZE - 1);
+            max[2] = max[2].max(coord.z * CHUNK_SIZE + CHUNK_SIZE - 1);
+        }
+        if any {
+            Some((min, max))
+        } else {
+            None
+        }
+    }
+
     pub fn occupied_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
+        if let Ok(cache) = self.bounds_cache.lock() {
+            if let Some(cached) = *cache {
+                return cached;
+            }
+        }
+        let computed = self.scan_occupied_bounds();
+        if let Ok(mut cache) = self.bounds_cache.lock() {
+            *cache = Some(computed);
+        }
+        computed
+    }
+
+    fn scan_occupied_bounds(&self) -> Option<([i32; 3], [i32; 3])> {
         let mut min = [i32::MAX; 3];
         let mut max = [i32::MIN; 3];
         let mut any = false;
