@@ -103,6 +103,9 @@ impl VoxelGrid {
         }
         self.advance_burning_char(dt);
         self.step_foam(dt);
+        self.step_leaks(dt);
+        self.step_bleve(dt);
+        self.step_water(dt);
         self.step_debris_heat(dt);
         // Moisture and thermal mechanics change slowly. Run them at 5 Hz.
         // Small scenes keep the 20 Hz moisture and mechanics step. A large

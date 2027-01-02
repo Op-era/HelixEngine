@@ -31,6 +31,12 @@ pub mod thermal;
 pub mod view;
 pub mod weather;
 pub mod wind;
+pub mod optics;
+pub mod leak;
+pub mod bleve;
+pub mod water;
+pub mod hose;
+pub mod mesh;
 
 pub use bond::{
     axial_beam_failure, axial_network_failure, moisture_strength_factor, neighbor_bond_strength,
@@ -82,5 +88,8 @@ pub use chemistry::{chemistry, FuelChemistry, HUGGETT_J_PER_KG_O2};
 pub use compartment::{kawagoe_hrr_w, mqh_delta_t_k, CompartmentReport, WarningSigns};
 pub use extinguish::Agent;
 pub use gas::{GasCell, N_SPECIES};
+pub use leak::LeakFuel;
+pub use hose::{nozzle_discharge, SprayPattern};
+pub use optics::{blackbody_linear_rgb, soot_extinction_1_m, visibility_m};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -193,7 +193,7 @@ The checked-in `.gdextension` targets Godot 4.4 API compatibility, so the same l
 
 ### GDScript surface
 
-`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`, `set_gas_enabled`, `refresh_compartment`, `open_opening`, `ignite`, `apply_agent`, `sample_gas`, `compartment_state`, `heat_release_w`.
+`HelixVoxelGrid`: `configure`, `set_material`, `get_material`, `set_region`, `get_region`, `generate_dna`, `sample_dna`, `set_temperature`, `get_temperature`, `set_moisture`, `set_soil`, `add_face_heat`, `clear_face_heat`, `set_wind`, `step`, `step_seconds`, `get_time`, `burning_count`, `max_temperature`, `set_combustion_enabled`, `set_weather`, `set_weather_temperature`, `plant_seed`, `step_growth_days`, `fast_forward_years`, `plant_count`, `plant_state`, `sample_plant_environment`, `occupied_bounds`, `anchor_voxel`, `set_fracture_enabled`, `set_gravity_enabled`, `add_load`, `clear_loads`, `clear_voxel`, `apply_standard_fire`, `apply_standard_fire_at`, `char_depth`, `step_fracture`, `debris_count`, `debris_state`, `cantilever_failure_load`, `cantilever_section_capacity`, `set_gas_enabled`, `refresh_compartment`, `open_opening`, `ignite`, `apply_agent`, `sample_gas`, `compartment_state`, `heat_release_w`, `start_leak`, `try_ignite_cloud`, `place_propane_tank`, `bleve_state`, `add_water`, `water_state`, `apply_hose`, `hose_state`, `mesh_chunk`, `soot_volume`, `ground_marks`, `blackbody_rgb`, `smoke_visibility_m`.
 
 `HelixMaterial`: `register`, `to_tres_text`, `from_tres_text`, `bake_curves_from_samples`, `warnings`, `derived`. Every sim property is an exported SI field, including emissivity, latent moisture heat, fuel geometry, mechanical limits, fracture toughness, ductility class, grain anisotropy, thermal expansion, rate limits, phase temperatures, electrical and magnetic data, ordered temperature bands, and optional 1 K strength/stiffness curves.
 
@@ -376,6 +376,43 @@ Backdraft overpressure is the bulk gas-state pressure after flame-speed-limited 
 
 The Kawagoe check limits oxygen by the doorway inflow the gas step actually moved; it does not insert `1500 A sqrt(H)` into the heat-release calculation. The fuel-model-2 Anderson rate includes live fuel and a multi-class bed; the independent dead-fuel Rothermel evaluation is the closer comparison, and the cheap spread stepper is within 6% of that evaluation without being retuned to FM2.
 
+## Smoke, leaks, BLEVE, and flowing water
+
+Smoke extinction uses Mulholland and Croarkin, *Fire and Materials* 24 (2000): `Km = 8.7 m²/g` of flaming soot. Visibility of a reflecting sign is `S = 3 / (Km Cs)`. Hot surfaces and flames emit with Planck/Wien blackbody colour times the material emissivity. Bloom is gated to bright emitters; ACES tone mapping is last.
+
+Propane and methane leaks use NFPA 497 (2021) Table 4.4.2 limits: propane 2.1–9.5% vol, methane 5–15% vol. Propane vapour density 1.5 pools low; methane 0.55 rises. A cloud ignites only inside those limits, then burns at the E1 deflagration speed of 2 m/s.
+
+A propane cylinder follows the NIST Antoine equation (Helgeson and Sage, 1967). Hoop stress is `(P − Patm) r / t`. The shell uses the steel DNA strength curve and bursts when hoop stress exceeds that strength. The fireball is the CCPS correlation `D = 5.8 M^(1/3)` m and `t = 0.45 M^(1/3)` s for `M < 30 000` kg. Debris uses the existing fracture path.
+
+Free water is sparse: films, falling drops, runoff, soak into porous voxels, and evaporation through the existing phase-change path. Hose discharge is `Q = Cd A sqrt(2 ΔP / ρ)` with reaction `F = ρ Q v`. Fog droplets are 300 µm; a straight stream is 2 mm. Fully evaporating 1 kg of water from 20 °C absorbs 2.59 MJ.
+
+Measured on the development VM:
+
+| Check | Result |
+| --- | --- |
+| Mulholland extinction at 0.10 g/m³ soot | K = 0.87 1/m; reflecting visibility 3.45 m |
+| Wien peak at 5800 K | 499.6 nm |
+| Antoine propane at 294.26 K | 8.51 atm vs OSHA 8.4 atm, error 1.3% |
+| CCPS fireball, 9072 kg | D = 120.97 m vs 121 m; t = 9.39 s vs 9.4 s |
+| 15/16 in smooth bore at 50 psi, Cd 0.98 | 181.8 gpm and 67.6 lbf vs IFSTA 185 gpm and 69 lbf |
+| Water inventory, closed transfer | relative error 0 |
+| Propane vs methane after 4 s | propane mass low 0.00323 kg, high 0.00001 kg; methane low 0.00001 kg, high 0.00161 kg |
+| 100k-voxel house with fire, leak, and water, release tick | mean 2.50 ms, max 3.75 ms, budget 4 ms |
+
+The 20 lb cylinder fireball is `5.8 × 9.07^(1/3) = 12.10` m. That line evaluates the same CCPS coefficient the solver uses; the independent check is the published 9072 kg example. The nozzle test compares the SI orifice result with the IFSTA handbook values, not with a second copy of the SI formula.
+
+GPU: this VM has no NVIDIA device. Capture used Forward+ on llvmpipe. On an RTX-class GPU the expected cost is well under 1 ms for the volumetric fog froxel pass of one room, plus a few tenths of a millisecond to upload the soot Texture3D. Those GPU numbers were not measured here.
+
+![E2 room](docs/helix_e2_smoke_ceiling.png)
+
+![Backdraft](docs/helix_e2_backdraft.png)
+
+![Hose steam](docs/helix_e2_hose_steam.png)
+
+![BLEVE](docs/helix_e2_bleve.png)
+
+<video src="docs/helix_e2_compartment.mp4" controls></video>
+
 ## Pull requests
 
 | Milestone | PR | Status |
@@ -384,7 +421,8 @@ The Kawagoe check limits oxygen by the doorway inflow the gas step actually move
 | B. Plant growth | [#2](https://github.com/Op-era/HelixEngine/pull/2) | merged |
 | C. Structural fracture | [#3](https://github.com/Op-era/HelixEngine/pull/3) | merged |
 | D. Material DNA editor | [#4](https://github.com/Op-era/HelixEngine/pull/4) | merged |
-| E1. Compartment fire core | [#5](https://github.com/Op-era/HelixEngine/pull/5) | open |
+| E1. Compartment fire core | [#5](https://github.com/Op-era/HelixEngine/pull/5) | merged |
+| E2. Smoke, leaks, and flowing water | pending | open |
 
 Cotton sources: University of Georgia CAES C1244, https://fieldreport.caes.uga.edu/publications/C1244/cotton-growth-monitoring-and-pgr-management/; DD60 base 15.6 °C. Douglas-fir height-age: King, *Site index curves for Douglas-fir in the Pacific Northwest*, Weyerhaeuser Forestry Paper No. 8, 1966, 50-year site index 110 ft. Table values reproduced in DeYoung, *Forest Measurements*, https://openoregon.pressbooks.pub/forestmeasurements/chapter/6-8-kings-50-year-site-index-tables/. Larsen and Hann 1987 is only an allometric cross-check. Windthrow: Nicoll, Gardiner, Peace, *Canadian Journal of Forest Research* 35, 2005; Gardiner et al., ForestGALES.
 

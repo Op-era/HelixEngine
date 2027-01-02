@@ -28,6 +28,8 @@ Done when: piloted ignition matches cone-calorimeter times for softwood, red oak
 
 Done when: smoke is rendered as a volumetric medium with visibility and incandescence, gas leaks and BLEVE can fail pressure vessels, water flows, pools, and soaks in, and a hose applies reaction force.
 
+This pull request implements that list: Mulholland soot extinction in a FogVolume, blackbody emission, propane and methane leaks with NFPA 497 limits, a propane-cylinder BLEVE on the steel DNA curve and CCPS fireball, sparse flowing water, and a hose whose reaction is checked against IFSTA.
+
 ## F. Atmosphere and weather
 
 Done when: steam, smoke, and humid air are gas voxels rendered as volumetric fog or clouds, with buoyant rise, adiabatic cooling, dew-point condensation, precipitation, pressure-driven wind, fire convection and pyrocumulus, weather inputs for plant growth, and thunderstorms whose mixed-phase graupel and ice collisions near -10 to -20 °C separate charge until the field breaks down, a stepped leader reaches ground along the field and toward tall or conductive targets, the strike deposits energy that can flame-ignite voxels or leave a smoldering holdover fire, thunder arrives later at the speed of sound, and pyrocumulus can produce lightning.

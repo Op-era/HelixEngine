@@ -13,7 +13,9 @@ jobs:
       - name: Core tests
         run: cargo test -p helix_core --tests -- --nocapture
       - name: Release house tick budget
-        run: cargo test -p helix_core --release --test compartment burning_house_gas_stays_inside_tick_budget -- --nocapture
+        run: |
+          cargo test -p helix_core --release --test compartment burning_house_gas_stays_inside_tick_budget -- --nocapture
+          cargo test -p helix_core --release --test e2 burning_house_water_and_gas_stay_inside_tick_budget -- --nocapture
       - name: Build extension
         run: bash scripts/build_addon.sh debug
       - name: Install Godot 4.4
@@ -31,6 +33,7 @@ jobs:
           godot --headless --path demo --script res://demo_run.gd
           godot --headless --path demo --script res://compartment_test.gd
           godot --headless --path demo --script res://compartment_demo.gd
+          godot --headless --path demo --script res://e2_test.gd
           godot --headless --path demo --quit-after 3
 
   windows:
