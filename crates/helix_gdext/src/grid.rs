@@ -431,6 +431,10 @@ impl HelixVoxelGrid {
         dict.set("co", cell.mass_fraction(helix_core::gas::CO));
         dict.set("fuel", cell.mass_fraction(helix_core::gas::FUEL));
         dict.set("soot", cell.mass_fraction(helix_core::gas::SOOT));
+        dict.set("soot_kg_m3", cell.mass[helix_core::gas::SOOT] / self.grid.voxel_volume());
+        dict.set("h2o", cell.volume_fraction(helix_core::gas::H2O));
+        dict.set("propane", cell.volume_fraction(helix_core::gas::PROPANE));
+        dict.set("methane", cell.volume_fraction(helix_core::gas::METHANE));
         dict.set("pressure", cell.pressure(self.grid.voxel_volume()));
         dict
     }
@@ -467,6 +471,186 @@ impl HelixVoxelGrid {
     #[func]
     fn heat_release_w(&self) -> f32 {
         self.grid.last_hrr_w
+    }
+
+    #[func]
+    fn start_leak(&mut self, x: i32, y: i32, z: i32, fuel: GString, kg_per_s: f32) -> bool {
+        if let Some(kind) = helix_core::LeakFuel::parse(&fuel.to_string()) {
+            self.grid.start_leak(x, y, z, kind, kg_per_s, 293.15);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[func]
+    fn try_ignite_cloud(&mut self, x: i32, y: i32, z: i32) -> bool {
+        self.grid.try_ignite_cloud(x, y, z)
+    }
+
+    #[func]
+    fn place_propane_tank(&mut self, x: i32, y: i32, z: i32) {
+        self.grid.place_propane_tank(x, y, z);
+    }
+
+    #[func]
+    fn bleve_state(&self) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        dict.set("vessel_count", self.grid.vessels.len() as i32);
+        if let Some(vessel) = self.grid.vessels.first() {
+            dict.set("burst", vessel.burst);
+            dict.set("pressure_pa", vessel.pressure_pa);
+            dict.set("hoop_pa", vessel.hoop_pa);
+            dict.set("strength_pa", vessel.strength_pa);
+            dict.set("wall_k", vessel.wall_k);
+            dict.set("liquid_kg", vessel.liquid_kg);
+        }
+        dict.set("fireball", self.grid.fireball.active);
+        dict.set("fireball_diameter_m", self.grid.fireball.diameter_m);
+        dict.set("fireball_duration_s", self.grid.fireball.duration_s);
+        dict.set("fireball_age_s", self.grid.fireball.age_s);
+        dict.set(
+            "fireball_origin",
+            Vector3::new(
+                self.grid.fireball.origin_m[0],
+                self.grid.fireball.origin_m[1],
+                self.grid.fireball.origin_m[2],
+            ),
+        );
+        dict
+    }
+
+    #[func]
+    fn add_water(&mut self, x: i32, y: i32, z: i32, kg: f32) {
+        self.grid.add_water(x, y, z, kg);
+    }
+
+    #[func]
+    fn water_state(&self) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        dict.set("injected_kg", self.grid.water.injected_kg);
+        dict.set("free_kg", self.grid.water.free_kg());
+        dict.set("soaked_kg", self.grid.water.soaked_kg);
+        dict.set("vaporized_kg", self.grid.water.vaporized_kg);
+        dict.set("accounted_kg", self.grid.water_mass_kg());
+        dict.set("films", self.grid.water.films.len() as i32);
+        dict.set("drops", self.grid.water.drops.len() as i32);
+        dict
+    }
+
+    #[func]
+    fn apply_hose(
+        &mut self,
+        origin: Vector3,
+        direction: Vector3,
+        diameter_m: f32,
+        pressure_pa: f32,
+        pattern: GString,
+        dt: f32,
+    ) -> bool {
+        if let Some(kind) = helix_core::SprayPattern::parse(&pattern.to_string()) {
+            self.grid.apply_hose(
+                [origin.x, origin.y, origin.z],
+                [direction.x, direction.y, direction.z],
+                diameter_m,
+                pressure_pa,
+                kind,
+                dt,
+            );
+            true
+        } else {
+            false
+        }
+    }
+
+    #[func]
+    fn hose_state(&self) -> VarDictionary {
+        let mut dict = VarDictionary::new();
+        dict.set("flowing", self.grid.hose.flowing);
+        dict.set("reaction_n", self.grid.hose.reaction_n);
+        dict.set("flow_kg_s", self.grid.hose.flow_kg_s);
+        dict.set("steam_kg", self.grid.hose.steam_kg);
+        dict.set("cooled_j", self.grid.hose.cooled_j);
+        dict
+    }
+
+    #[func]
+    fn mesh_chunk(&self, cx: i32, cy: i32, cz: i32, level: i32) -> VarDictionary {
+        let mesh = helix_core::mesh::mesh_chunk(&self.grid, [cx, cy, cz], level.max(0) as u8);
+        let mut dict = VarDictionary::new();
+        let mut positions = PackedVector3Array::new();
+        let mut normals = PackedVector3Array::new();
+        let mut colors = PackedColorArray::new();
+        let mut uvs = PackedVector2Array::new();
+        let mut indices = PackedInt32Array::new();
+        for i in (0..mesh.positions.len()).step_by(3) {
+            positions.push(Vector3::new(
+                mesh.positions[i],
+                mesh.positions[i + 1],
+                mesh.positions[i + 2],
+            ));
+            normals.push(Vector3::new(
+                mesh.normals[i],
+                mesh.normals[i + 1],
+                mesh.normals[i + 2],
+            ));
+        }
+        for i in (0..mesh.colors.len()).step_by(4) {
+            colors.push(Color::from_rgba(
+                mesh.colors[i],
+                mesh.colors[i + 1],
+                mesh.colors[i + 2],
+                mesh.colors[i + 3],
+            ));
+        }
+        for i in (0..mesh.uv.len()).step_by(2) {
+            uvs.push(Vector2::new(mesh.uv[i], mesh.uv[i + 1]));
+        }
+        for index in mesh.indices {
+            indices.push(index);
+        }
+        dict.set("positions", &positions.to_variant());
+        dict.set("normals", &normals.to_variant());
+        dict.set("colors", &colors.to_variant());
+        dict.set("uvs", &uvs.to_variant());
+        dict.set("indices", &indices.to_variant());
+        dict.set("level", mesh.level as i32);
+        dict
+    }
+
+    #[func]
+    fn soot_volume(&self) -> VarDictionary {
+        let (sx, sy, sz, origin, data) = helix_core::mesh::soot_density_volume(&self.grid);
+        let mut dict = VarDictionary::new();
+        dict.set("size", Vector3i::new(sx, sy, sz));
+        dict.set("origin", Vector3i::new(origin[0], origin[1], origin[2]));
+        let mut packed = PackedFloat32Array::new();
+        for value in data {
+            packed.push(value);
+        }
+        dict.set("density", &packed.to_variant());
+        dict
+    }
+
+    #[func]
+    fn ground_marks(&self, center_x: f32, center_z: f32, extent_m: f32, resolution: i32) -> PackedFloat32Array {
+        let data = helix_core::mesh::ground_marks(&self.grid, center_x, center_z, extent_m, resolution);
+        let mut packed = PackedFloat32Array::new();
+        for value in data {
+            packed.push(value);
+        }
+        packed
+    }
+
+    #[func]
+    fn blackbody_rgb(&self, temperature_k: f32) -> Vector3 {
+        let rgb = helix_core::blackbody_linear_rgb(temperature_k);
+        Vector3::new(rgb[0], rgb[1], rgb[2])
+    }
+
+    #[func]
+    fn smoke_visibility_m(&self, soot_kg_m3: f32) -> f32 {
+        helix_core::visibility_m(soot_kg_m3, false)
     }
 }
 

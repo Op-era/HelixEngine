@@ -103,6 +103,18 @@ impl VoxelGrid {
         }
         self.advance_burning_char(dt);
         self.step_foam(dt);
+        self.step_leaks(dt);
+        self.step_bleve(dt);
+        // Free water is sparse. A large house steps it at 10 Hz so the
+        // 20 Hz fire tick stays inside the 4 ms budget.
+        if self.occupied_count() <= 20_000 || self.tick_index % 8 == 4 {
+            let water_dt = if self.occupied_count() > 20_000 {
+                dt * 8.0
+            } else {
+                dt
+            };
+            self.step_water(water_dt);
+        }
         self.step_debris_heat(dt);
         // Moisture and thermal mechanics change slowly. Run them at 5 Hz.
         // Small scenes keep the 20 Hz moisture and mechanics step. A large

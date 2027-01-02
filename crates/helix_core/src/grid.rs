@@ -201,6 +201,11 @@ pub struct VoxelGrid {
     /// Sim tick counter used to run moisture and thermal mechanics at 5 Hz.
     pub tick_index: u32,
     pub bounds_cache: std::sync::Mutex<Option<Option<([i32; 3], [i32; 3])>>>,
+    pub leaks: crate::leak::LeakState,
+    pub vessels: Vec<crate::bleve::PressureVessel>,
+    pub fireball: crate::bleve::Fireball,
+    pub water: crate::water::WaterField,
+    pub hose: crate::hose::HoseRuntime,
 }
 
 impl Default for VoxelGrid {
@@ -271,6 +276,11 @@ impl VoxelGrid {
             smolder_voxels: HashSet::new(),
             tick_index: 0,
             bounds_cache: std::sync::Mutex::new(None),
+            leaks: crate::leak::LeakState::default(),
+            vessels: Vec::new(),
+            fireball: crate::bleve::Fireball::default(),
+            water: crate::water::WaterField::default(),
+            hose: crate::hose::HoseRuntime::default(),
         }
     }
 

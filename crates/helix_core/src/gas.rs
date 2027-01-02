@@ -10,7 +10,7 @@ use crate::dna::AMBIENT_K;
 use crate::grid::VoxelGrid;
 use crate::material::MaterialId;
 
-pub const N_SPECIES: usize = 7;
+pub const N_SPECIES: usize = 9;
 pub const O2: usize = 0;
 pub const N2: usize = 1;
 pub const CO2: usize = 2;
@@ -18,6 +18,8 @@ pub const CO: usize = 3;
 pub const H2O: usize = 4;
 pub const FUEL: usize = 5;
 pub const SOOT: usize = 6;
+pub const PROPANE: usize = 7;
+pub const METHANE: usize = 8;
 
 pub const P_AMBIENT: f32 = 101_325.0;
 pub const RHO_AMBIENT: f32 = 1.204;
@@ -27,7 +29,13 @@ pub const CP_GAS: f32 = 1005.0;
 pub const R_AIR: f32 = 287.0;
 pub const G: f32 = 9.81;
 
-const MOLAR: [f32; N_SPECIES] = [0.032, 0.028, 0.044, 0.028, 0.018, 0.030, 0.012];
+const MOLAR: [f32; N_SPECIES] = [
+    0.032, 0.028, 0.044, 0.028, 0.018, 0.030, 0.012, 0.0441, 0.01604,
+];
+
+pub fn species_molar(species: usize) -> f32 {
+    MOLAR.get(species).copied().unwrap_or(0.029)
+}
 
 const NEIGHBORS: [(i32, i32, i32); 6] = [
     (-1, 0, 0),
@@ -131,7 +139,8 @@ impl VoxelGrid {
     /// halo. The far field stays implicit ambient air.
     pub fn in_gas_halo(&self, x: i32, y: i32, z: i32) -> bool {
         let Some((min, max)) = self.chunk_bounds() else {
-            return false;
+            // An empty world still accepts leak and hose gas.
+            return true;
         };
         x >= min[0] - 1
             && y >= min[1] - 1
@@ -150,8 +159,24 @@ impl VoxelGrid {
     }
 
     pub fn ensure_gas(&mut self, x: i32, y: i32, z: i32) {
-        if !self.is_gas_coord(x, y, z) || !self.in_gas_halo(x, y, z) {
+        if !self.is_gas_coord(x, y, z) {
             return;
+        }
+        // Explicit writes (leaks, hose steam) may land one ring outside the
+        // usual halo. Transport still activates only the halo.
+        if !self.in_gas_halo(x, y, z) && self.chunk_bounds().is_some() {
+            let Some((min, max)) = self.chunk_bounds() else {
+                return;
+            };
+            let near = x >= min[0] - 2
+                && y >= min[1] - 1
+                && z >= min[2] - 2
+                && x <= max[0] + 2
+                && y <= max[1] + 3
+                && z <= max[2] + 2;
+            if !near {
+                return;
+            }
         }
         let volume = self.voxel_volume();
         let ambient = self.ambient_k;
@@ -347,7 +372,9 @@ impl VoxelGrid {
                     let lower = self.gas.cells[&lower_key];
                     let upper = self.gas.cells[&upper_key];
                     if lower.temperature > upper.temperature + 2.0 {
-                        let lift = 0.04;
+                        // Hot smoke rises. 0.12 per 20 Hz step lifts a ceiling
+                        // layer in a few seconds without emptying the lower cell.
+                        let lift = 0.12;
                         let mut lower_cell = next[&lower_key];
                         let mut upper_cell = next[&upper_key];
                         for i in 0..N_SPECIES {
