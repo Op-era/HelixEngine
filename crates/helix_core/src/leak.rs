@@ -208,17 +208,19 @@ impl VoxelGrid {
     }
 
     fn settle_leak_gas(&mut self, dt: f32) {
+        let has_leak = self.gas.cells.values().any(|cell| {
+            cell.mass[crate::gas::PROPANE] > 1.0e-8 || cell.mass[crate::gas::METHANE] > 1.0e-8
+        });
+        if !has_leak {
+            return;
+        }
         let keys: Vec<(i32, i32, i32)> = self.gas.cells.keys().copied().collect();
-        let volume = self.voxel_volume();
         let mut next = self.gas.cells.clone();
         for (x, y, z) in keys {
             let above = (x, y + 1, z);
             if !self.gas.cells.contains_key(&above) {
                 continue;
             }
-            let lower = self.gas.cells[&(x, y, z)];
-            let upper = self.gas.cells[&above];
-            let _ = volume;
             let frac = (0.55 * dt * 20.0).clamp(0.0, 0.35);
             let mut low = next[&(x, y, z)];
             let mut up = next[&above];
