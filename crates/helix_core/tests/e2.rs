@@ -148,8 +148,31 @@ fn ignition_only_inside_flammability_limits() {
     let frac = methane_lean
         .gas_cell(0, 1, 0)
         .volume_fraction(helix_core::gas::METHANE);
+    println!("LEAN methane vol={frac:.4} LFL={METHANE_LFL}");
     assert!(frac < METHANE_LFL);
     assert!(!methane_lean.try_ignite_cloud(0, 1, 0));
+
+    let mut methane_mid = VoxelGrid::new(0.25);
+    methane_mid.gas.enabled = true;
+    methane_mid.ensure_gas(0, 1, 0);
+    methane_mid.inject_leak_gas(0, 1, 0, LeakFuel::NaturalGas, 0.0007, 293.15);
+    let frac = methane_mid
+        .gas_cell(0, 1, 0)
+        .volume_fraction(helix_core::gas::METHANE);
+    println!("MID methane vol={frac:.4}");
+    assert!(frac >= METHANE_LFL && frac <= 0.15, "methane mid fraction {frac}");
+    assert!(methane_mid.try_ignite_cloud(0, 1, 0));
+
+    let mut propane_rich = VoxelGrid::new(0.25);
+    propane_rich.gas.enabled = true;
+    propane_rich.ensure_gas(0, 1, 0);
+    propane_rich.inject_leak_gas(0, 1, 0, LeakFuel::Propane, 0.006, 293.15);
+    let frac = propane_rich
+        .gas_cell(0, 1, 0)
+        .volume_fraction(helix_core::gas::PROPANE);
+    println!("RICH propane vol={frac:.4} UFL=0.095");
+    assert!(frac > 0.095, "rich propane fraction {frac}");
+    assert!(!propane_rich.try_ignite_cloud(0, 1, 0));
 }
 
 #[test]
@@ -165,7 +188,11 @@ fn heated_propane_tank_bursts_and_makes_ccps_fireball() {
     }
     grid.place_propane_tank(3, 1, 3);
     assert!(!grid.vessels[0].burst);
+    let cold_hoop = grid.vessels[0].hoop_pa;
+    let cold_strength = grid.vessels[0].strength_pa;
+    assert!(cold_hoop < cold_strength, "cold tank must hold");
     // Heat the dry wall until the DNA strength curve drops below hoop stress.
+    let mut burst_s = 0.0f32;
     for _ in 0..80 {
         for &(x, y, z) in &grid.vessels[0].shell.clone() {
             grid.set_temperature(x, y, z, 973.15);
@@ -173,17 +200,21 @@ fn heated_propane_tank_bursts_and_makes_ccps_fireball() {
         grid.vessels[0].wall_k = 973.15;
         grid.vessels[0].temperature_k = 330.0;
         grid.step_bleve(0.05);
+        burst_s += 0.05;
         if grid.vessels[0].burst {
             break;
         }
     }
     println!(
-        "BLEVE burst={} D={} t={} debris={}",
+        "BLEVE burst={} t_burst_s={burst_s:.2} cold_hoop={cold_hoop:.0} cold_strength={cold_strength:.0} hot_hoop={:.0} hot_strength={:.0} D={} t={} debris={}",
         grid.vessels[0].burst,
+        grid.vessels[0].hoop_pa,
+        grid.vessels[0].strength_pa,
         grid.fireball.diameter_m,
         grid.fireball.duration_s,
         grid.debris.len()
     );
+    assert!(grid.vessels[0].hoop_pa > grid.vessels[0].strength_pa || grid.vessels[0].burst);
     assert!(grid.vessels[0].burst, "heated tank should BLEVE");
     // Independent CCPS evaluation for the 9.07 kg fill: 5.8 * 9.07^(1/3) ≈ 12.09 m.
     let expected_d = 5.8 * (9.07f32).powf(1.0 / 3.0);

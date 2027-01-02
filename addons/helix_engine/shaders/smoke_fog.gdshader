@@ -27,11 +27,12 @@ void fog() {
 		// an artistic scale; K (1/m) / 4 keeps a sooty layer opaque over a
 		// metre or two, matching S = 3 / K for a reflecting sign.
 		float k = extinction_m2_kg * max(soot, 0.0);
-		DENSITY = clamp(k * 0.18, 0.0, 1.4);
-		ALBEDO = vec3(0.18, 0.17, 0.16);
-		if (kelvin > 800.0) {
+		// Density comes only from the soot field. Clear air stays clear.
+		DENSITY = clamp(k * 0.22, 0.0, 1.8);
+		ALBEDO = vec3(0.16, 0.15, 0.14);
+		if (kelvin > 850.0 && soot > 0.0002) {
 			float flicker = 0.85 + 0.15 * clamp(heat_release_w / 200000.0, 0.0, 1.0);
-			EMISSION = blackbody(kelvin) * flicker * clamp((kelvin - 800.0) / 700.0, 0.0, 2.5);
+			EMISSION = blackbody(kelvin) * flicker * clamp((kelvin - 850.0) / 800.0, 0.0, 1.2);
 		}
 	}
 }

@@ -372,7 +372,9 @@ impl VoxelGrid {
                     let lower = self.gas.cells[&lower_key];
                     let upper = self.gas.cells[&upper_key];
                     if lower.temperature > upper.temperature + 2.0 {
-                        let lift = 0.04;
+                        // Hot smoke rises. 0.12 per 20 Hz step lifts a ceiling
+                        // layer in a few seconds without emptying the lower cell.
+                        let lift = 0.12;
                         let mut lower_cell = next[&lower_key];
                         let mut upper_cell = next[&upper_key];
                         for i in 0..N_SPECIES {
