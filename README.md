@@ -397,21 +397,31 @@ Measured on the development VM:
 | 15/16 in smooth bore at 50 psi, Cd 0.98 | 181.8 gpm and 67.6 lbf vs IFSTA 185 gpm and 69 lbf |
 | Water inventory, closed transfer | relative error 0 |
 | Propane vs methane after 4 s | propane mass low 0.00323 kg, high 0.00001 kg; methane low 0.00001 kg, high 0.00161 kg |
-| 100k-voxel house with fire, leak, and water, release tick | mean 2.50 ms, max 3.75 ms, budget 4 ms |
+| 100k-voxel house with fire, leak, and water, release tick | mean 2.39 ms, max 3.83 ms, budget 4 ms |
+| Propane ignition | 0.03% no; 4.17% yes; 20.9% no |
+| Methane ignition | 0.10% no; 6.69% yes |
+| Propane pool / methane rise | propane 0.00323 kg low vs 0.00001 kg high; methane 0.00001 kg low vs 0.00161 kg high |
+| Heated tank burst | 0.05 s after the wall is held at 973 K; hoop 146 MPa > strength 63 MPa |
+| Fog hose cooling | 2.591 MJ per kg of steam |
+| Softwood soak | moisture 0.050 to 0.051, 0.0074 kg taken up |
 
 The 20 lb cylinder fireball is `5.8 × 9.07^(1/3) = 12.10` m. That line evaluates the same CCPS coefficient the solver uses; the independent check is the published 9072 kg example. The nozzle test compares the SI orifice result with the IFSTA handbook values, not with a second copy of the SI formula.
 
 GPU: this VM has no NVIDIA device. Capture used Forward+ on llvmpipe. On an RTX-class GPU the expected cost is well under 1 ms for the volumetric fog froxel pass of one room, plus a few tenths of a millisecond to upload the soot Texture3D. Those GPU numbers were not measured here.
 
-![E2 room](docs/helix_e2_smoke_ceiling.png)
+<video src="docs/helix_e2_compartment.mp4" controls></video>
 
-![Backdraft](docs/helix_e2_backdraft.png)
+![2 s](docs/helix_e2_t02.png)
 
-![Hose steam](docs/helix_e2_hose_steam.png)
+![6 s](docs/helix_e2_t06.png)
+
+![10 s](docs/helix_e2_t10.png)
+
+![14 s](docs/helix_e2_t14.png)
+
+![18 s](docs/helix_e2_t18.png)
 
 ![BLEVE](docs/helix_e2_bleve.png)
-
-<video src="docs/helix_e2_compartment.mp4" controls></video>
 
 ## Pull requests
 
