@@ -107,7 +107,7 @@ impl VoxelGrid {
         self.step_bleve(dt);
         // Free water is sparse. A large house steps it at 10 Hz so the
         // 20 Hz fire tick stays inside the 4 ms budget.
-        if self.occupied_count() <= 20_000 || self.tick_index % 8 == 0 {
+        if self.occupied_count() <= 20_000 || self.tick_index % 8 == 4 {
             let water_dt = if self.occupied_count() > 20_000 {
                 dt * 8.0
             } else {

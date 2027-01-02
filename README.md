@@ -397,7 +397,7 @@ Measured on the development VM:
 | 15/16 in smooth bore at 50 psi, Cd 0.98 | 181.8 gpm and 67.6 lbf vs IFSTA 185 gpm and 69 lbf |
 | Water inventory, closed transfer | relative error 0 |
 | Propane vs methane after 4 s | propane mass low 0.00323 kg, high 0.00001 kg; methane low 0.00001 kg, high 0.00161 kg |
-| 100k-voxel house with fire, leak, and water, release tick | mean 2.29 ms, max 3.74 ms, budget 4 ms |
+| 100k-voxel house with fire, leak, and water, release tick | mean 2.27 ms, max 3.24 ms, budget 4 ms |
 | Propane ignition | 0.03% no; 4.17% yes; 20.9% no |
 | Methane ignition | 0.10% no; 6.69% yes |
 | Propane pool / methane rise | propane 0.00323 kg low vs 0.00001 kg high; methane 0.00001 kg low vs 0.00161 kg high |

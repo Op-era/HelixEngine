@@ -200,7 +200,16 @@ impl VoxelGrid {
                 source.temperature_k,
             );
         }
-        self.settle_leak_gas(dt);
+        // Large houses settle the leak cloud at 5 Hz. Small scenes stay at
+        // the sim rate so the pooling test still separates the two gases.
+        if self.occupied_count() <= 20_000 || self.tick_index % 4 == 2 {
+            let settle_dt = if self.occupied_count() > 20_000 {
+                dt * 4.0
+            } else {
+                dt
+            };
+            self.settle_leak_gas(settle_dt);
+        }
         self.maybe_autoignite_cloud();
         if self.leaks.deflagrating {
             self.step_cloud_deflagration(dt);
